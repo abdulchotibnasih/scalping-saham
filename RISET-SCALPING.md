@@ -4,7 +4,7 @@ Dikerjakan 1 Januari 2027. Semua angka di aplikasi yang menyebut "riset" berasal
 
 ## Jawaban singkat
 
-1. **Scalping cepat yang dijual di hari yang sama tidak lolos.** Delapan strategi populer diuji di 518 saham dan semuanya rugi setelah biaya. Dari 6.480 kombinasi setelan, tidak satu pun untung di periode uji.
+1. **Scalping cepat yang dijual di hari yang sama tidak lolos.** Tujuh strategi populer diuji di 518 saham dan semuanya rugi setelah biaya. BSJP biasa juga rugi. Setelannya diubah-ubah menjadi ribuan kombinasi, dan dari 5.016 yang transaksinya cukup untuk dinilai, tidak satu pun untung di periode uji.
 2. **Yang lolos hanya satu aturan, "Sore kuat":** beli sekitar 20 menit sebelum sesi 2 berakhir, khusus saham yang hari itu sudah naik 5–20% dan memang biasa bergerak jauh, lalu jual di pembukaan besok. Rata-rata bersihnya sekitar +0,4% per transaksi.
 3. **Keunggulannya tipis dan bergantung pada eksekusi.** Kalau setiap beli dan jual meleset 1 tick penuh, hasilnya menjadi −0,1% per transaksi.
 4. **Di data akhir 2026 hasilnya lebih lemah** dan belum meyakinkan. Anggap ini aturan yang layak dicoba dengan dana kecil sambil dicatat, bukan mesin uang.
@@ -46,7 +46,7 @@ Hasil periode uji dengan setelan awal aplikasi:
 
 Kecuali BSJP, semuanya sudah rugi sebelum biaya. Jadi fee yang lebih murah pun tidak menolong.
 
-**Mengganti setelan juga tidak menolong.** Target, stop, batas waktu, dan angka sinyalnya diubah-ubah menjadi 6.480 kombinasi, dan 5.016 di antaranya punya cukup transaksi. Di periode latih hanya 1 yang tidak rugi. Di periode uji tidak ada.
+**Mengganti setelan juga tidak menolong.** Target, stop, batas waktu, dan angka sinyal tujuh strategi pertama diubah-ubah menjadi 6.480 kombinasi, di saham bernilai transaksi minimal Rp5 miliar sehari. Yang cukup untuk dinilai (minimal 100 transaksi di periode latih dan 60 di periode uji) ada 5.016. Di periode latih hanya 1 yang tidak rugi. Di periode uji tidak ada.
 
 Gagasan lain yang diuji dan gugur:
 
@@ -80,7 +80,7 @@ Rata-rata ada 5 sampai 6 kandidat per hari, di 278 dari 293 hari.
 
 **Angkanya tidak rapuh.** Syarat naik minimal digeser 4–8%, rentang harian 3–8%, tick 0,5–2%, dan jam beli 10–35 menit sebelum sesi berakhir. Semuanya tetap untung di kedua periode.
 
-**Dijual harus di pembukaan.** Setiap menit menunggu mengurangi hasil:
+**Dijual harus di pembukaan.** Menunggu mengurangi hasil, dan lewat 30 menit sudah rugi:
 
 | Dijual | Saat buka | 5 menit | 15 menit | 30 menit | 60 menit |
 |---|---|---|---|---|---|
