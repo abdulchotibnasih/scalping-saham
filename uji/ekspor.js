@@ -1,0 +1,48 @@
+// Membuat ribuan transaksi dengan setelan acak dari mesin JS, untuk dicocokkan oleh pembanding.py.
+// Jalankan: node uji/ekspor.js && python3 uji/pembanding.py
+const fs = require('fs'), path = require('path'), os = require('os');
+const M = new Function(fs.readFileSync(path.join(__dirname, '../mesin.js'), 'utf8') + '\nreturn Mesin;')();
+let sd = 4242;
+const R = () => (sd = (sd * 16807) % 2147483647) / 2147483647, pil = a => a[(R() * a.length) | 0];
+const mentah = d => d.H.map(H => Array.from({ length: H.b - H.a }, (_, z) => { const i = H.a + z; return [Date.parse(H.tgl) / 60000 + d.m[i], d.o[i], d.h[i], d.l[i], d.c[i], d.v[i]]; }));
+// sebagian hari dikunci di ARB atau ARA mulai bar acak sampai tutup
+const kunci = (h0, papan, o) => {
+  let ref = h0;
+  const d = M.contoh(h0, o), m = mentah(d).map((b, x) => {
+    const f = M.fraksi(ref), [a, w] = M.batas(ref, d.H[x].tgl, f, papan), sk = ref / b[0][1], u = R();
+    b = b.map(r => [r[0], ...r.slice(1, 5).map(p => Math.min(a, Math.max(w, Math.round((p * sk) / f) * f))), r[5]]);
+    if (u < 0.5) { const k = 3 + ((R() * 50) | 0), p = u < 0.35 ? w : a; b = b.map((r, i) => (i < k ? r : [r[0], p, p, p, p, r[5]])); }
+    ref = b[b.length - 1][4];
+    return b;
+  });
+  return M.rapikan(m.flat(), { nama: o.nama, ref0: h0, papan });
+};
+// sebagian bar dibuang, seperti saham yang jarang bertransaksi
+const bolong = d => M.rapikan(mentah(d).flat().filter(() => R() > 0.25), { nama: d.nama, ref0: d.H[0].ref });
+const D = [
+  M.contoh(1850, { nama: 'A', biji: 1, gerak: 2.8, vol: 9e5, lonjak: 6 }),
+  M.contoh(300, { nama: 'B', biji: 4, gerak: 3, vol: 3e6 }),
+  M.contoh(8000, { nama: 'C', biji: 9, gerak: 1.7, vol: 2e5, lonjak: 2 }),
+  M.contoh(196, { nama: 'D', biji: 5, gerak: 6, vol: 2e4 }),
+  M.contoh(60, { nama: 'E', biji: 8, gerak: 9, vol: 2e5 }),
+  kunci(900, 'utama', { nama: 'F', biji: 31, gerak: 3, vol: 8e5 }),
+  kunci(2600, 'akselerasi', { nama: 'G', biji: 32, gerak: 2.5, vol: 8e5 }),
+  bolong(M.contoh(1200, { nama: 'H', biji: 12, gerak: 4, vol: 5e5, lonjak: 5 }))
+];
+const hasil = { data: D.map(d => ({ papan: d.papan, ref0: d.H[0].tutup0, bar: d.H.flatMap(H => Array.from({ length: H.b - H.a }, (_, z) => { const i = H.a + z; return [H.tgl, d.m[i], d.o[i], d.h[i], d.l[i], d.c[i], d.v[i]]; })) })), kasus: [] };
+const jumlah = +process.argv[2] || 1000;
+for (let q = 0; q < jumlah; q++) {
+  const st = pil(M.STRATEGI), par = {}, ps = R() < 0.3;
+  for (const k in st.p) par[k] = pil(st.p[k].uji);
+  const s = {
+    ...M.AWAL, strategi: st.id, par: { [st.id]: par }, atasVwap: R() < 0.25, satuan: ps ? 'persen' : 'tick', tp: ps ? pil([0.5, 1, 1.5, 2.5, 5]) : pil([1, 2, 4, 6, 9, 20]), sl: ps ? pil([0.5, 1, 2]) : pil([1, 2, 3, 5]),
+    trail: R() < 0.4 ? (ps ? pil([0.5, 1]) : pil([1, 2, 4])) : 0, tahan: pil([5, 15, 30, 60, 200]), istirahat: R() < 0.6, selip: pil([0, 1, 2]), jeda: pil([0, 1, 4]), maksHari: pil([1, 3, 10]), rugiHari: pil([0, 1, 2]), rentet: pil([0, 2, 3]),
+    tembus: R() < 0.7, risiko: pil([0.5, 1, 3]), porsi: pil([20, 50, 100]), bagian: pil([0, 5, 20]), modal: pil([5e6, 20e6, 50e6]), caraBeli: pil(['haka', 'antre']), antreBar: pil([1, 2, 3, 6]), meterai: R() < 0.8,
+    s1: R() < 0.85, s2: R() < 0.85, a1: pil([545, 570]), b1: pil([630, 690]), a2: pil([815, 840]), b2: pil([870, 910]), jamTutup: pil([900, 940]), jamSore: pil([930, 940]), jamPagi: pil([545, 570, 600, 700]), saringNaik: R() < 0.25, naikMin: pil([-3, 0, 1]), naikMaks: pil([4, 12])
+  };
+  const x = q % D.length, u = M.uji(D[x], s), r = M.ringkas(u);
+  hasil.kasus.push({ x, s, par, trx: u.trx.map(t => [t.i, t.j, t.masuk, t.keluar, t.lembar, t.alasan, t.bersih]), eq: u.eq, meterai: r.meterai, dd: r.dd, lewat: u.lewat });
+}
+const tujuan = path.join(os.tmpdir(), 'scalping-ekspor.json');
+fs.writeFileSync(tujuan, JSON.stringify(hasil));
+console.log(hasil.kasus.length, 'setelan,', hasil.kasus.reduce((a, k) => a + k.trx.length, 0), 'transaksi ->', tujuan);

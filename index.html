@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; manifest-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Scalping saham Indonesia</title>
+<meta name="description" content="Pilih saham yang layak discalping, uji strateginya, lalu hitung tiket ordernya. Mengikuti aturan BEI.">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scalping">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preload" href="font.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Overpass;src:url(font.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14161a);--ink:light-dark(#15171c,#f1f2f4);--redup:light-dark(#585d68,#a7adb8);--garis:light-dark(#d9dce2,#343841);--papan:light-dark(#f3f4f6,#1e2127);--merah:light-dark(#c21f2c,#cf3440);--teksmerah:light-dark(#b01824,#ff8d94);--kuning:#ffd03b;--hijau:light-dark(#0c7541,#11804a);--tekshijau:light-dark(#0b6b3b,#5fd49a);--biru:light-dark(#1450b8,#8db8ff);--oranye:light-dark(#b85400,#f0a04b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:800;line-height:1.14;margin:0;text-wrap:balance}h2{font-size:25px}h3{font-size:18px}p{margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button,.tombol{cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:9px 15px;font-weight:600;background:var(--papan)}
+:is(button,input,select,textarea,a,summary,svg):focus-visible{outline:3px solid var(--biru);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+a{color:var(--biru)}[hidden]{display:none!important}
+.redup{color:var(--redup)}.kecil{font-size:14px;line-height:1.45}.baik{color:var(--tekshijau)}.buruk{color:var(--teksmerah)}
+.utama{background:var(--ink);color:var(--bg)}
+.w-merah{background:var(--merah);color:#fff}.w-kuning{background:var(--kuning);color:#15171c}.w-hijau{background:var(--hijau);color:#fff}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* kepala dan navigasi */
+.atas{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--garis);padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+.atas>div{max-width:1320px;margin:auto;padding:7px 16px;min-height:58px;display:flex;align-items:center;gap:8px 18px}
+.atas b{font-weight:800;font-size:18px;line-height:1.15}
+.atas>div>button{margin-left:auto;flex:none}
+claude-share:not(:defined){display:none}
+#mini{display:none;align-items:center;gap:8px;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden}#mini i{width:14px;height:14px;border-radius:50%;flex:none}
+.lewat-pita #mini{display:flex}
+nav a{color:var(--redup);font-weight:600;text-decoration:none}nav a[aria-current]{color:var(--ink);font-weight:800}nav svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+@media(max-width:819px){
+nav{position:fixed;inset:auto 0 0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg);border-top:1px solid var(--garis);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav a{display:grid;justify-items:center;gap:2px;padding:8px 2px 7px;font-size:14px}nav a[aria-current]{box-shadow:inset 0 3px 0 var(--ink)}nav svg{width:24px;height:24px}
+body{padding-bottom:calc(66px + env(safe-area-inset-bottom,0px))}.lewat-pita .atas b{display:none}}
+@media(min-width:820px){.atas>div{padding:0 28px}nav{display:flex;gap:4px;align-self:stretch}nav a{display:flex;align-items:center;padding:3px 13px 0;border-bottom:3px solid transparent}nav a[aria-current]{border-color:var(--ink)}nav svg{display:none}}
+
+/* pita putusan */
+.pita{transition:background-color .25s}
+.pita>div{max-width:1320px;margin:auto;padding:26px 16px 0;display:grid;gap:20px 36px}
+.pita h1{font-size:clamp(31px,5.2vw,50px);line-height:1.04;letter-spacing:-.01em;margin:8px 0 12px;overflow-wrap:anywhere}
+.pita p{font-size:17px;max-width:36em}.pita .asal{font-size:15px;font-weight:600}
+.pita .contoh{display:inline-block;margin-top:14px;padding:7px 12px;border-radius:9px;background:rgb(0 0 0/.16);font-size:15px;font-weight:600}
+.pita .lanjut{margin-top:16px;background:#15171c;color:#fff}.w-kuning .lanjut{background:#15171c}
+.pita figure{margin:0;position:relative}.pita svg{display:block;width:100%;height:210px;overflow:visible}.pita text{fill:currentColor;font-size:13px}.pita figcaption{font-size:14px;font-weight:600;margin-bottom:6px}
+.kunci{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;margin:0 0 8px}.kunci span{display:inline-flex;align-items:center;gap:7px}.kunci i{width:20px;border-top:2px solid;flex:none}.kunci b{font-weight:800}
+.pita .kunci i:first-child{opacity:.7}.pita .kunci .tebal i{border-top-width:4px;opacity:1}
+.angka{margin:0;grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:1px 0;border-top:1px solid color-mix(in srgb,currentColor 35%,transparent)}
+.angka div{padding:12px 14px 15px 0}.angka dt{font-size:14px}.angka dd{margin:0;font-size:27px;font-weight:800;line-height:1.15}.angka small{display:block;font-size:13px;line-height:1.35;font-weight:400}
+@media(min-width:900px){.pita>div{grid-template-columns:minmax(0,5fr) minmax(0,7fr);padding:30px 28px 0;align-items:end}.pita svg{height:236px}.pita .teks{align-self:start}}
+.saji{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:9px;padding:8px 11px;font-size:13px;line-height:1.45;width:max-content;max-width:240px}
+.saji b{display:block;font-size:15px}.saji span{display:flex;justify-content:space-between;gap:14px}
+
+/* kerangka isi */
+main{max-width:1320px;margin:auto;padding:26px 16px 56px;display:grid;gap:44px}main>div,main.satu{gap:52px}
+main>div{display:grid;align-content:start}
+@media(min-width:960px){main:not(.satu){grid-template-columns:352px minmax(0,1fr);gap:0 52px;align-items:start}main{padding:34px 28px 64px}.panel{position:sticky;top:60px;max-height:calc(100dvh - 60px);overflow-y:auto;padding:4px 10px 30px 4px;margin:-4px 0 0 -4px;scrollbar-width:thin}}
+section>h2+p{margin-top:6px;max-width:44em}
+.berdua{display:grid;gap:34px 44px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))}
+.pesan{background:var(--papan);border-radius:10px;padding:11px 13px;font-size:14px;line-height:1.45}
+
+/* panel setelan */
+.panel h2{font-size:21px;margin-bottom:4px}
+details{border-top:1px solid var(--garis)}summary{cursor:pointer;padding:13px 0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr) 22px;gap:0 10px;align-items:center}summary::-webkit-details-marker{display:none}
+summary b{font-weight:800;font-size:17px}summary small{grid-column:1;font-size:14px;line-height:1.35;color:var(--redup)}summary::after{content:"";grid-area:1/2/3/3;width:9px;height:9px;border:solid currentColor;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-3px,-1px);justify-self:center}details[open]>summary::after{transform:rotate(225deg) translate(-3px,-3px)}
+.panel details[open]>summary small{display:none}
+.isi{display:grid;gap:14px;padding:2px 0 20px}
+.opsi{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 11px;align-items:center;padding:9px 12px;border-radius:10px;cursor:pointer;min-height:48px}
+.opsi:has(input:checked){background:var(--papan)}.opsi:has(input:focus-visible){outline:3px solid var(--biru);outline-offset:1px}
+.opsi input,.radio{appearance:none;width:20px;height:20px;margin:0;border:2px solid var(--redup);border-radius:50%;outline:0;padding:0;min-height:0;cursor:pointer}:is(.opsi input,.radio):checked{border:6.5px solid var(--ink)}
+.opsi b{font-weight:600;display:block;line-height:1.3;overflow-wrap:anywhere}.opsi small{display:block;font-size:13px;line-height:1.35;color:var(--redup)}.opsi output{font-weight:800;font-size:15px;text-align:right}.opsi output small{font-weight:400}
+.daftar{display:grid;gap:2px;margin:0 -12px}.daftar h4{margin:10px 12px 2px;font-size:14px;font-weight:600;color:var(--redup)}.baris-opsi{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.hapus{width:44px;padding:0;background:none;font-size:22px;line-height:1;color:var(--redup)}
+.medan2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 12px;align-items:end}.medan label,.medan .label{display:block;font-size:14px;font-weight:600;line-height:1.3;margin-bottom:5px}.medan label span{font-weight:400;color:var(--redup)}
+.langkah{display:grid;grid-template-columns:38px minmax(0,1fr) 38px;border:1.5px solid var(--garis);border-radius:10px;overflow:hidden;background:var(--bg)}.langkah:focus-within{border-color:var(--ink)}.langkah button{padding:0;border-radius:0;font-size:20px;font-weight:400;min-height:43px}.langkah input{border:0;text-align:center;min-height:43px;padding:0 2px;width:100%;background:none;font-weight:600;appearance:textfield;-moz-appearance:textfield;outline:0}.langkah input::-webkit-inner-spin-button{display:none}.langkah:has([aria-invalid=true]){border-color:var(--merah)}
+input[type=time],input[type=text],select,textarea{width:100%;min-height:46px;padding:9px 11px;border:1.5px solid var(--garis);border-radius:10px;background:var(--bg);font-size:16px}
+.cek{display:grid;grid-template-columns:24px minmax(0,1fr);gap:11px;align-items:start;font-size:15px;line-height:1.4;cursor:pointer;padding:5px 0}.cek input{width:22px;height:22px;margin:0;accent-color:var(--ink)}
+.dua{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--papan);border-radius:10px;padding:3px}.dua button{background:none;min-height:40px;border-radius:8px;padding:6px}.dua [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sesi{display:grid;gap:8px;border-left:3px solid var(--garis);padding-left:12px}
+
+/* batang mendatar */
+.lempar{display:grid;gap:11px;margin-top:18px}.lempar>div{display:grid;grid-template-columns:118px minmax(0,1fr) 92px;gap:0 12px;align-items:center;font-size:15px}.berdua .lempar>div{grid-template-columns:92px minmax(0,1fr) 92px}
+.lempar .jalur{position:relative;height:24px}.lempar .jalur::before{content:"";position:absolute;inset:-6px auto -6px var(--nol);width:1px;background:var(--redup)}.lempar .jalur i{position:absolute;top:2px;bottom:2px;border-radius:0 4px 4px 0}.lempar .jalur i.min{border-radius:4px 0 0 4px}
+.lempar output{font-weight:800;text-align:right;font-variant-numeric:tabular-nums}.lempar small{display:block;font-weight:400;font-size:13px;line-height:1.3;color:var(--redup)}
+.i-plus{background:var(--hijau)}.i-min{background:var(--merah)}.i-biasa{background:var(--redup)}
+
+/* tabel */
+table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}th{font-size:14px;font-weight:600;color:var(--redup);text-align:right;padding:8px 0 8px 12px;border-bottom:1.5px solid var(--garis);vertical-align:bottom}td{text-align:right;padding:9px 0 9px 12px;border-bottom:1px solid var(--garis)}:is(th,td):first-child{text-align:left;padding-left:0}:is(th,td).ki{text-align:left;padding-left:22px}td button{min-height:0;padding:4px 0;background:none;text-decoration:underline;text-underline-offset:3px;text-align:left;color:var(--biru)}
+.stack td:nth-child(-n+3){white-space:nowrap}
+.cip{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 6px;align-items:center}.cip [aria-pressed=true]{background:var(--ink);color:var(--bg)}.cip .ujung{margin-left:auto}
+.prosa td,.prosa th{text-align:left;vertical-align:top;line-height:1.45}.prosa td:first-child{font-weight:600}
+.tanda{display:inline-block;padding:3px 11px;border-radius:99px;font-weight:600;font-size:14px;white-space:nowrap}
+@media(max-width:700px){.stack thead,.prosa thead{display:none}.stack tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 10px;padding-block:11px;border-bottom:1px solid var(--garis)}.stack td,.stack td.ki{border:0;padding:0;text-align:left;font-size:14px;line-height:1.35}.stack td[data-l]::before{content:attr(data-l);display:block;font-size:13px;color:var(--redup)}.stack td:first-child{grid-area:1/1/2/3}.stack td:last-child{grid-area:1/3;text-align:right}.stack td:is(:first-child,:last-child){font-size:16px}.stack td:is(:first-child,:last-child)::before{content:none}.stack td[colspan]{grid-column:1/-1;text-align:left}.cip .ujung{margin-left:0}
+.prosa tr{display:grid;gap:3px;padding-block:12px;border-bottom:1px solid var(--garis)}.prosa td{border:0;padding:0}.prosa td:nth-child(3){color:var(--redup)}}
+
+/* pilih saham */
+.saham2{display:grid;gap:2px;margin-top:16px}.saham2>div{display:grid;grid-template-columns:28px minmax(150px,1.5fr) 150px minmax(120px,1.3fr) 92px 104px 44px;gap:4px 14px;align-items:center;padding:11px 12px;border-radius:12px;min-height:62px;cursor:pointer}.saham2>div:has(:checked){background:var(--papan)}.saham2 .kpl{min-height:0;padding:0 12px 4px;font-size:14px;font-weight:600;color:var(--redup);cursor:default;align-items:end}
+.saham2 label b{display:block;font-weight:800;font-size:17px;line-height:1.25;overflow-wrap:anywhere}.saham2 label small{color:var(--redup);font-size:13px;line-height:1.35;display:block}.saham2 label{cursor:pointer}.saham2 .kn{text-align:right;font-variant-numeric:tabular-nums}
+.meter{display:grid;grid-template-columns:minmax(0,1fr) 42px;gap:10px;align-items:center;font-weight:800;font-variant-numeric:tabular-nums}.meter span{height:10px;border-radius:5px;background:var(--garis);overflow:hidden;position:relative}.meter span i{display:block;height:100%;background:var(--ink);border-radius:5px}
+@media(max-width:760px){.saham2>div{grid-template-columns:28px minmax(0,1fr) auto}.saham2 .kpl{display:none}.saham2 .meter{grid-column:2/4}.saham2 .kn{text-align:left;font-size:14px}.saham2 .kn::before{content:attr(data-l) " ";color:var(--redup)}.saham2 .kn.a{grid-column:2}.saham2 .kn.b{grid-column:3;text-align:right}.saham2 .hapus{grid-area:1/4}.saham2>div:has(.hapus){grid-template-columns:28px minmax(0,1fr) auto 34px}.saham2>div:has(.hapus) .meter{grid-column:2/5}}
+.grafik{margin:18px 0 0;position:relative}.grafik svg{display:block;width:100%;height:280px;overflow:visible}.grafik text{font-size:13px;fill:var(--redup)}
+
+/* uji strategi */
+.hari-atas{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 12px}.hari-atas b{font-size:17px;flex:1 1 210px}.hari-atas b small{display:block;font-weight:400;font-size:14px;color:var(--redup)}
+.hari-atas button svg{width:20px;height:20px;display:block;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#s-hari figure{margin:0;position:relative}#g-hari{display:block;width:100%;height:360px;overflow:visible}#g-hari text{font-size:13px;fill:var(--redup)}
+.kunci .segi{width:0;height:0;border:6px solid transparent;border-top:0;border-bottom:10px solid var(--ink)}.kunci .balik{transform:rotate(180deg)}
+.trx-hari{list-style:none;margin:12px 0 0;padding:0}.trx-hari li{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:10px;padding:9px 0;border-top:1px solid var(--garis);font-size:15px;line-height:1.4}.trx-hari b{font-weight:800}
+#s-uji{display:grid;gap:34px}#s-uji>div>p{margin-top:6px;max-width:46em}
+#g-acak{display:block;width:100%;height:150px;margin-top:14px;overflow:visible}#g-acak text{font-size:13px;fill:var(--ink)}
+.sumbu{display:flex;flex-wrap:wrap;gap:10px 14px;margin:16px 0 18px}.sumbu label{font-size:14px;font-weight:600;flex:0 1 210px}.sumbu select{margin-top:4px;font-weight:400}
+.peta2{display:grid;gap:26px 34px;grid-template-columns:repeat(auto-fit,minmax(min(100%,318px),1fr))}.peta h4{margin:0 0 8px;font-size:15px;font-weight:600}
+.peta .kisi{display:grid;gap:2px;grid-template-columns:38px repeat(var(--k),minmax(0,1fr))}.peta .kisi>span{font-size:13px;color:var(--redup);display:grid;place-items:center;min-height:26px}
+.peta button{min-height:40px;padding:0;border-radius:4px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.02em}.peta button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--ink)}.peta button.pilih{outline:3px solid var(--biru);outline-offset:0}
+.rinci{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;margin-top:16px;background:var(--papan);border-radius:12px;padding:12px 14px;font-size:15px}.rinci button{background:var(--ink);color:var(--bg)}.rinci span{flex:1 1 240px}
+.butir{margin:10px 0 0;padding-left:1.15em;max-width:48em;display:grid;gap:7px}
+
+/* tiket */
+#tiket{border-bottom:1px solid var(--garis)}#tiket>div{max-width:1320px;margin:auto;padding:13px 16px 15px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:11px 10px;align-items:end}#tiket .medan{grid-column:span 2}#tiket .lebar{grid-column:span 3}#tiket :is(label,.label){line-height:1.2}#tiket :is(input,select){height:46px}#tiket input{font-weight:700;font-size:18px}#tiket input::placeholder{font-weight:400}
+@media(min-width:900px){#tiket>div{padding:13px 28px 17px;grid-template-columns:150px 190px 190px minmax(0,1fr) 230px;gap:14px}#tiket .medan{grid-column:auto}}
+.pita .setelan{font-size:15px;margin-top:14px}.pita .setelan a{color:inherit;font-weight:600}
+.tangga{list-style:none;margin:0;padding:0;display:grid;gap:3px}.tangga li{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:10px;align-items:baseline;padding:7px 12px;border-radius:8px;background:rgb(0 0 0/.12);font-size:15px}.tangga b{font-size:21px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}.tangga small{font-size:14px;text-align:right}.tangga .inti{background:rgb(0 0 0/.3)}.w-kuning .tangga .inti{background:#15171c;color:#fff}.tangga .batas{background:none;opacity:.85;padding-block:3px}.tangga .batas b{font-size:16px}
+.catat{display:grid;gap:8px;grid-template-columns:repeat(3,minmax(0,1fr))}.catat button{min-height:58px;line-height:1.25;padding-inline:6px}.catat button small{display:block;font-weight:400;font-size:14px}.jadi{background:var(--hijau);color:#fff}.aksen{background:var(--merah);color:#fff}
+.sisa{display:grid;gap:14px;grid-template-columns:repeat(3,minmax(0,1fr));margin:18px 0}.sisa div{display:grid;gap:5px;font-size:15px}.sisa b{font-size:21px;font-weight:800;line-height:1.15}.sisa .meter{display:block}.sisa .meter span{display:block}.sisa .bahaya i{background:var(--merah)}
+.hasil{list-style:none;margin:0;padding:0}.hasil li{display:grid;grid-template-columns:52px minmax(0,1fr) auto 40px;gap:10px;align-items:center;border-top:1px solid var(--garis);min-height:50px;font-size:15px}.hasil b{font-weight:800}
+
+@media(max-width:700px){.angka .lebar-saja{display:none}}
+
+/* dialog dan pesan singkat */
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(600px,100%);max-width:100%;max-height:94dvh;margin:auto auto 0;border-radius:20px 20px 0 0;overflow-y:auto}dialog::backdrop{background:rgb(0 0 0/.55)}@media(min-width:700px){dialog{margin:auto;border-radius:20px}}
+.lembar{padding:20px 20px calc(24px + env(safe-area-inset-bottom,0px));display:grid;gap:16px}.lembar header{display:flex;justify-content:space-between;gap:12px;align-items:start}.lembar h2{padding-top:7px}
+.lembar ol{margin:0;padding-left:1.3em;display:grid;gap:12px}.lembar li::marker{font-weight:800}.lembar textarea{min-height:84px;resize:vertical;margin-top:8px}.lembar label{font-size:14px;font-weight:600}.lembar label>:is(input,select){margin-top:4px;font-weight:400}
+a.tombol{display:inline-flex;align-items:center;text-decoration:none}
+.jatuh{display:grid;gap:10px;border:2px dashed var(--garis);border-radius:14px;padding:16px;justify-items:start}.jatuh.siap{border-color:var(--biru);background:var(--papan)}.jatuh input[type=file]{max-width:100%;font-size:15px}.jatuh input::file-selector-button{font:inherit;font-weight:600;border:0;border-radius:10px;min-height:44px;padding:9px 15px;margin-right:12px;background:var(--papan);color:var(--ink);cursor:pointer}.jatuh.siap input::file-selector-button{background:var(--bg)}
+.huruf-besar{text-transform:uppercase}.huruf-besar::placeholder{text-transform:none}
+.galat{background:var(--merah);color:#fff;border-radius:10px;padding:11px 14px;font-weight:600}
+.roti{position:fixed;left:0;right:0;bottom:calc(84px + env(safe-area-inset-bottom,0px));margin:auto;width:fit-content;z-index:20;background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:12px;font-weight:600;max-width:min(92vw,460px);text-align:center;pointer-events:none}
+</style>
+</head>
+<body>
+<header class="atas"><div><b>Scalping saham Indonesia</b>
+<nav id="nav" aria-label="Langkah">
+<a href="#saham"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v4M7 15v6M5 7h4v8H5zM17 3v7M17 17v4M15 10h4v7h-4z"/></svg>Pilih saham</a>
+<a href="#uji"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V5M4 19h16M7 15l4-5 3 3 6-8"/></svg>Uji strategi</a>
+<a href="#tiket"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4zM14 6v12"/></svg>Tiket order</a>
+</nav>
+<span id="mini"><i></i><span></span></span><button type="button" class="utama" data-a="impor">Tambah data</button><claude-share></claude-share></div></header>
+<noscript><p style="padding:24px 16px;font-weight:600">Aplikasi ini butuh JavaScript.</p></noscript>
+
+<!-- ========== 1. Pilih saham ========== -->
+<div id="v-saham" class="v" hidden>
+<section class="pita w-kuning" id="ps"><div>
+<div class="teks" aria-live="polite"><p class="asal" id="ps-asal">&nbsp;</p><h1 id="ps-judul">Menghitung</h1><p id="ps-teks"></p><p class="contoh" id="ps-contoh" hidden>Ini data contoh: harga buatan komputer, bukan saham sungguhan.</p><div><a class="tombol lanjut" href="#uji">Uji strateginya</a></div></div>
+<figure><figcaption id="ps-ket"></figcaption><svg id="g-ruang" role="img" tabindex="0"></svg></figure>
+<dl class="angka" id="ps-angka"></dl>
+</div></section>
+<main class="satu">
+<section><h2>Bandingkan saham</h2><p>Saham yang cocok discalping bergerak cukup jauh untuk menutup biaya, ramai, dan tidak mudah terkunci. Pilih satu untuk diuji.</p>
+<div class="saham2" id="l-saham" role="radiogroup" aria-label="Saham yang dipakai"></div>
+<div class="cip"><button type="button" data-a="impor">Tambah data saham</button></div>
+<div class="medan" style="max-width:520px;margin-top:20px"><label for="f-papan" id="lb-papan">Papan pencatatan</label><select id="f-papan"><option value="utama">Utama, Pengembangan, Ekonomi Baru</option><option value="akselerasi">Akselerasi (batas 10% dua arah)</option><option value="khusus">Pemantauan Khusus (notasi X)</option></select><p class="kecil redup" style="margin-top:7px">Papannya tertulis di profil perusahaan di idx.co.id atau aplikasi sekuritas Anda. Batas harga dan cara dagangnya berbeda.</p></div></section>
+
+<section><h2>Biaya melonjak di batas fraksi</h2><p id="t-gergaji"></p><figure class="grafik"><svg id="g-gergaji" role="img" tabindex="0"></svg></figure></section>
+
+<section><h2>Jam ramainya</h2><p id="t-jam"></p><div class="berdua" style="margin-top:22px"><div><h3>Gerak rata-rata per bar</h3><div class="lempar" id="g-gerak"></div></div><div><h3>Bagian dari nilai transaksi sehari</h3><div class="lempar" id="g-nilai"></div></div></div></section>
+
+<section><h2>Watak bursa Indonesia di sistem ini</h2>
+<table class="prosa" style="margin-top:14px"><thead><tr><th>Wataknya</th><th>Akibatnya bagi scalper</th><th>Yang dilakukan sistem</th></tr></thead><tbody>
+<tr><td>Fraksi harga bertingkat</td><td>Satu tick bisa 0,2% atau 2% dari harga. Target yang sama bisa untung di satu saham dan rugi di saham lain.</td><td>Target, stop, slippage, dan titik impas dihitung dalam tick sesuai kelompok harga penutupan kemarin.</td></tr>
+<tr><td>ARA lebar, ARB sempit</td><td>Saham bisa terkunci. Di ARA Anda tidak dapat barang, di ARB Anda tidak bisa keluar.</td><td>Pembelian di ARA dibatalkan. Posisi yang terkunci ARB dibawa sampai ada pembeli, termasuk ke hari berikutnya.</td></tr>
+<tr><td>Papan yang berbeda aturan</td><td>Papan Akselerasi hanya bergerak 10%. Papan Pemantauan Khusus memakai lelang berkala, jadi tidak bisa keluar masuk cepat.</td><td>Papan dipilih per saham. Saham Pemantauan Khusus ditolak, dan pola lelangnya dikenali dari data.</td></tr>
+<tr><td>Dua sesi dan istirahat siang</td><td>Transaksi menumpuk setelah buka dan menjelang tutup. Berita saat istirahat membuat harga loncat.</td><td>Jam beli diatur terpisah untuk sesi 1 dan sesi 2, dan posisi bisa ditutup sebelum istirahat.</td></tr>
+<tr><td>Biaya jual lebih mahal, plus bea meterai</td><td>Pajak final 0,1% kena di setiap penjualan. Bea meterai Rp10.000 kena tiap hari yang transaksinya lebih dari Rp10 juta, dan terasa berat untuk modal kecil.</td><td>Fee beli, fee jual, slippage, dan meterai dihitung terpisah, lalu ditunjukkan mana yang paling memakan hasil.</td></tr>
+<tr><td>Antrean bid dan offer tebal</td><td>Harga sering diam lama di satu tick. Mengambil offer (HAKA) cepat tapi mahal. Antre di bid murah tapi sering tidak dapat.</td><td>Kedua cara bisa diuji. Target baru dianggap kena kalau harga menembusnya, karena order Anda ikut antre.</td></tr>
+<tr><td>Praktis hanya bisa beli dulu</td><td>Daftar saham yang boleh di-short kosong dari November 2026 sampai Januari 2027.</td><td>Hanya menguji posisi beli.</td></tr>
+<tr><td>Gaya dagang lokal</td><td>Open = Low, BPJS, dan BSJP banyak dipakai, tetapi jarang diuji dengan biaya lengkap.</td><td>Ketiganya tersedia, termasuk risiko harga loncat semalam pada BSJP.</td></tr>
+<tr><td>Likuiditas timpang</td><td>Saham besar ramai tapi sempit. Saham lapis bawah lincah tapi tipis.</td><td>Ukuran beli dibatasi sebagian kecil dari volume, dan tiap saham dinilai sebelum diuji.</td></tr>
+</tbody></table></section>
+
+<section class="berdua" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))"><div><h3>Fraksi harga</h3><table style="margin-top:8px"><thead><tr><th>Penutupan kemarin</th><th>1 tick</th></tr></thead><tbody><tr><td>Di bawah Rp200</td><td>Rp1</td></tr><tr><td>Rp200 sampai di bawah Rp500</td><td>Rp2</td></tr><tr><td>Rp500 sampai di bawah Rp2.000</td><td>Rp5</td></tr><tr><td>Rp2.000 sampai di bawah Rp5.000</td><td>Rp10</td></tr><tr><td>Rp5.000 ke atas</td><td>Rp25</td></tr></tbody></table></div>
+<div><h3>Batas harga sehari</h3><table style="margin-top:8px"><thead><tr><th>Penutupan kemarin</th><th>ARA</th><th>ARB</th></tr></thead><tbody><tr><td>Rp1 sampai Rp10</td><td>Rp1</td><td>Rp1</td></tr><tr><td>Rp11 sampai Rp14</td><td>35%</td><td>Rp1</td></tr><tr><td>Rp15 sampai Rp200</td><td>35%</td><td>7%</td></tr><tr><td>Di atas Rp200 sampai Rp5.000</td><td>25%</td><td>7%</td></tr><tr><td>Di atas Rp5.000</td><td>20%</td><td>7%</td></tr><tr><td>Papan Akselerasi, di atas Rp10</td><td>10%</td><td>10%</td></tr></tbody></table></div>
+<p class="kecil redup" style="grid-column:1/-1;max-width:60em">ARB 7% berlaku sampai 30 Juni 2027 untuk Papan Utama, Pengembangan, dan Ekonomi Baru (BEI, Kep-00186/BEI/12-2026). Data sebelum 19 Oktober 2026 dihitung dengan batas yang berlaku saat itu. Aturan diperiksa 1 Januari 2027. <a href="https://github.com/abdulchotibnasih/scalping-saham/blob/main/WATAK-SAHAM-INDONESIA.md" target="_blank" rel="noopener">Penjelasan lengkap dan sumbernya</a></p></section>
+</main></div>
+
+<!-- ========== 2. Uji strategi ========== -->
+<div id="v-uji" class="v" hidden>
+<section class="pita w-kuning" id="pita"><div>
+<div class="teks" aria-live="polite"><p class="asal" id="p-asal">&nbsp;</p><h1 id="p-judul">Menghitung</h1><p id="p-teks"></p><p class="contoh" id="p-contoh" hidden>Ini data contoh: harga buatan komputer, bukan saham sungguhan.</p></div>
+<figure><div class="kunci" id="k-modal"></div><svg id="g-modal" role="img" tabindex="0"></svg></figure>
+<dl class="angka" id="angka"></dl>
+</div></section>
+<main>
+<form id="setelan" class="panel" autocomplete="off">
+<h2>Setelan</h2><p class="kecil redup" style="margin-bottom:14px">Hasilnya langsung berubah setiap kali setelan diganti.</p>
+<details data-g="data"><summary><b>Saham</b><small id="r-data"></small></summary><div class="isi"><div class="daftar" id="l-data" role="radiogroup" aria-label="Data yang diuji"></div><div id="catatan"></div><button type="button" data-a="impor">Tambah data saham</button></div></details>
+<details data-g="masuk"><summary><b>Kapan membeli</b><small id="r-masuk"></small></summary><div class="isi"><div class="daftar" id="l-strategi" role="radiogroup" aria-label="Strategi membeli"></div><div class="pesan" id="ket-strategi"></div><div class="medan2" id="m-par"></div><label class="cek"><input type="checkbox" id="f-atasVwap"><span>Hanya beli kalau harga di atas VWAP</span></label><label class="cek"><input type="checkbox" id="f-saringNaik"><span>Hanya beli kalau kenaikannya dari kemarin di rentang tertentu</span></label><div class="medan2" id="m-naik"></div></div></details>
+<details data-g="cara"><summary><b>Cara membeli</b><small id="r-cara"></small></summary><div class="isi"><div class="dua" role="group" aria-label="Cara membeli"><button type="button" data-cara="haka">HAKA</button><button type="button" data-cara="antre">Antre di bid</button></div><p class="pesan" id="ket-cara"></p><div class="medan2" id="m-cara"></div></div></details>
+<details data-g="keluar"><summary><b>Kapan menjual</b><small id="r-keluar"></small></summary><div class="isi"><div class="dua" role="group" aria-label="Satuan target dan stop"><button type="button" data-satuan="tick">Dalam tick</button><button type="button" data-satuan="persen">Dalam persen</button></div><div class="medan2" id="m-keluar"></div><p class="pesan" id="ket-impas"></p></div></details>
+<details data-g="jam"><summary><b>Jam transaksi</b><small id="r-jam"></small></summary><div class="isi">
+<div id="jam-cepat" class="isi" style="padding:0"><label class="cek"><input type="checkbox" id="f-s1"><span>Beli di sesi 1</span></label><div class="sesi" id="w-s1"><div class="medan2"><div class="medan"><label for="f-a1">Dari</label><input type="time" id="f-a1" min="09:00" max="11:59"></div><div class="medan"><label for="f-b1">Sampai</label><input type="time" id="f-b1" min="09:00" max="11:59"></div></div></div>
+<label class="cek"><input type="checkbox" id="f-s2"><span>Beli di sesi 2</span></label><div class="sesi" id="w-s2"><div class="medan2"><div class="medan"><label for="f-a2">Dari</label><input type="time" id="f-a2" min="13:30" max="15:49"></div><div class="medan"><label for="f-b2">Sampai</label><input type="time" id="f-b2" min="13:30" max="15:49"></div></div></div>
+<div class="medan2"><div class="medan"><label for="f-jamTutup">Semua posisi dijual</label><input type="time" id="f-jamTutup" min="09:05" max="15:49"></div></div><label class="cek" id="w-istirahat"><input type="checkbox" id="f-istirahat"><span>Jual sebelum istirahat siang</span></label></div>
+<div id="jam-inap" class="medan2"><div class="medan"><label for="f-jamSore">Beli sore mulai</label><input type="time" id="f-jamSore" min="14:00" max="15:49"></div><div class="medan"><label for="f-jamPagi">Jual besok paling lambat</label><input type="time" id="f-jamPagi" min="09:00" max="11:59"></div></div></div></details>
+<details data-g="biaya"><summary><b>Biaya</b><small id="r-biaya"></small></summary><div class="isi"><div class="medan2" id="m-biaya"></div><p class="kecil redup">Umumnya fee online 0,15% untuk beli dan 0,25% untuk jual, sudah termasuk pajak final 0,1%. Samakan dengan fee akun Anda.</p><label class="cek"><input type="checkbox" id="f-meterai"><span>Hitung bea meterai Rp10.000 tiap hari yang total transaksinya lebih dari Rp10 juta</span></label><label class="cek"><input type="checkbox" id="f-tembus"><span>Target baru dianggap kena kalau harga menembus 1 tick di atasnya, karena order Anda ikut antre</span></label></div></details>
+<details data-g="modal"><summary><b>Modal dan batas rugi</b><small id="r-modal"></small></summary><div class="isi"><div class="medan2" id="m-modal"></div></div></details>
+<div style="border-top:1px solid var(--garis);padding-top:16px"><button type="button" data-a="awal">Kembalikan setelan awal</button></div>
+</form>
+<div>
+<section id="s-biaya"><h2>Ke mana hasilnya pergi</h2><p id="t-biaya"></p><div class="lempar" id="g-biaya"></div></section>
+<section id="s-hari"><h2>Lihat per hari</h2><p>Cocokkan dengan mata Anda sendiri: apakah beli dan jualnya masuk akal?</p>
+<div class="hari-atas"><button type="button" data-a="mundur" aria-label="Hari sebelumnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><b id="h-nama"></b><button type="button" data-a="maju" aria-label="Hari berikutnya"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><button type="button" data-a="terbaik">Hari terbaik</button><button type="button" data-a="terburuk">Hari terburuk</button></div>
+<div class="kunci" id="k-hari"></div><figure><svg id="g-hari" role="img" tabindex="0"></svg></figure><ol class="trx-hari" id="l-hari"></ol></section>
+<section class="berdua"><div><h2>Menurut jam beli</h2><div class="lempar" id="g-jam"></div></div><div><h2>Menurut cara keluar</h2><div class="lempar" id="g-alasan"></div></div></section>
+<section id="s-uji"><div><h2>Apakah hasilnya bisa dipercaya?</h2><p>Hasil bagus bisa muncul karena kebetulan. Tiga uji ini mencari tahu.</p></div>
+<div><h3>Dibanding membeli di waktu acak</h3><p id="t-acak"></p><svg id="g-acak" role="img"></svg></div>
+<div><h3>Kalau setelannya diganti</h3><p id="t-peta"></p><div class="sumbu"><label>Mendatar<select id="f-gx"></select></label><label>Menurun<select id="f-gy"></select></label></div><div class="peta2" id="g-peta"></div><div class="rinci" id="rinci" aria-live="polite"></div></div>
+<div><h3>Kalau urutan transaksinya berbeda</h3><p id="t-undi"></p></div></section>
+<section id="s-trx"><h2>Semua transaksi</h2><p id="t-lewat"></p><div class="cip"><button type="button" data-saring="semua">Semua</button><button type="button" data-saring="untung">Untung</button><button type="button" data-saring="rugi">Rugi</button><button type="button" class="ujung" data-a="unduh">Unduh CSV</button></div>
+<table class="stack"><thead><tr><th>Tanggal</th><th>Beli</th><th>Jual</th><th class="ki">Keluar karena</th><th>Lot</th><th>Sebelum biaya</th><th>Setelah fee</th></tr></thead><tbody id="l-trx"></tbody></table><button type="button" data-a="lagi" id="lagi" style="margin-top:14px">Tampilkan lagi</button>
+<details style="margin-top:22px;border-bottom:1px solid var(--garis)"><summary><b>Hasil per hari dalam tabel</b></summary><div class="isi" style="max-height:420px;overflow-y:auto"><table><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Hasil hari itu</th><th>Modal</th></tr></thead><tbody id="l-harian"></tbody></table></div></details></section>
+<section><h2>Cara mesin menghitung</h2>
+<ul class="butir"><li>Sinyal dibaca setelah satu bar selesai, lalu pembelian mulai di bar berikutnya. Mesin tidak pernah melihat harga yang belum terjadi.</li><li>HAKA membeli di harga buka bar berikutnya ditambah slippage. Antre di bid hanya dapat barang kalau harga turun melewati antrean Anda.</li><li>Kalau target dan stop tersentuh di bar yang sama, dihitung kena stop.</li><li>Kalau harga dibuka di bawah stop, penjualan memakai harga buka itu, bukan harga stop.</li><li>Satu posisi pada satu waktu, dalam kelipatan 100 lembar.</li><li>Jam sesi: 09.00 sampai 12.00 dan 13.30 sampai 15.49, khusus Jumat 09.00 sampai 11.30 dan 14.00 sampai 15.49.</li><li>Belum dihitung: panjang antrean bid dan offer, order yang terisi sebagian, suspensi, dan aksi korporasi.</li></ul></section>
+</div></main></div>
+
+<!-- ========== 3. Tiket order ========== -->
+<div id="v-tiket" class="v" hidden>
+<form id="tiket" autocomplete="off" aria-label="Isi tiket"><div>
+<div class="medan"><label for="t-kode">Kode saham</label><input type="text" id="t-kode" class="huruf-besar" maxlength="8" placeholder="BBCA" autocapitalize="characters" spellcheck="false"></div>
+<div class="medan"><label for="t-kemarin">Penutupan kemarin</label><input type="text" id="t-kemarin" inputmode="numeric" placeholder="Rp"></div>
+<div class="medan"><label for="t-harga" id="lb-harga">Harga offer sekarang</label><input type="text" id="t-harga" inputmode="numeric" placeholder="Rp"></div>
+<div class="medan lebar"><label for="t-papan">Papan pencatatan</label><select id="t-papan"><option value="utama">Utama, Pengembangan, Ekonomi Baru</option><option value="akselerasi">Akselerasi</option><option value="khusus">Pemantauan Khusus (notasi X)</option></select></div>
+<div class="medan lebar"><span class="label" id="lb-cara">Cara membeli</span><div class="dua" role="group" aria-labelledby="lb-cara"><button type="button" data-cara="haka">HAKA</button><button type="button" data-cara="antre" aria-label="Antre di bid">Antre</button></div></div>
+</div></form>
+<section class="pita w-kuning" id="pt"><div>
+<div class="teks" aria-live="polite"><p class="asal" id="pt-asal">&nbsp;</p><h1 id="pt-judul">Isi harga dulu</h1><p id="pt-teks"></p><p class="contoh" id="pt-contoh" hidden>Ini harga contoh. Isi kode dan harga saham Anda di atas.</p><p class="contoh" id="pt-aturan" hidden>Batas ARB di aplikasi ini ditetapkan sampai 30 Juni 2027. Cocokkan ARA dan ARB dengan aplikasi sekuritas Anda.</p><p class="setelan" id="t-setelan"></p></div>
+<figure><ol class="tangga" id="tangga" aria-label="Tangga harga"></ol></figure>
+<dl class="angka" id="pt-angka"></dl>
+</div></section>
+<main class="satu">
+<div class="berdua" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:48px 60px">
+<section><h2>Hasil hari ini</h2><p id="t-hari"></p><div class="sisa" id="g-sisa"></div><div class="catat" id="g-catat"></div>
+<form id="lain" class="cip" hidden><input type="text" id="t-lain" inputmode="text" placeholder="Misalnya -150.000" aria-label="Hasil dalam rupiah" style="flex:1 1 180px;width:auto"><button type="submit" class="utama">Simpan</button></form>
+<ol class="hasil" id="l-hasil" style="margin-top:18px"></ol></section>
+<section><h2>Sebelum menekan beli</h2><ul class="butir"><li id="t-sinyal"></li><li>Tidak ada notasi khusus, suspensi, atau pengumuman UMA untuk saham ini hari ini.</li><li>Offer yang Anda ambil cukup tebal untuk lot Anda, dan bid di bawahnya cukup untuk keluar saat kena stop.</li><li>Order jual di target langsung dipasang setelah beli. Kalau harga menyentuh stop, jual tanpa menawar.</li><li>Kalau batas harian tercapai, tutup aplikasinya. Aturan ini ada untuk hari yang buruk.</li></ul><p class="kecil redup" style="margin-top:16px;max-width:46em">Tiket ini hanya menghitung dari setelan Anda sendiri, bukan rekomendasi membeli saham tertentu. Hasil uji masa lalu bukan janji hasil ke depan. Semua data hanya disimpan di browser ini.</p></section>
+</div></main></div>
+
+<dialog id="impor" aria-labelledby="j-impor"><div class="lembar">
+<header><h2 id="j-impor">Tambah data saham</h2><button type="button" data-a="tutup">Tutup</button></header>
+<p class="galat" id="galat" role="alert" hidden></p>
+<h3>Ambil gratis dari Yahoo Finance</h3>
+<div class="medan2"><label>Kode saham<input type="text" id="i-kode" class="huruf-besar" value="BBCA" maxlength="8" autocapitalize="characters" spellcheck="false"></label><label>Jarak antar bar<select id="i-jarak"><option value="5m,60d">5 menit, sekitar 60 hari</option><option value="5m,1mo">5 menit, 1 bulan</option><option value="1m,7d">1 menit, sekitar 7 hari</option><option value="2m,1mo">2 menit, 1 bulan</option><option value="15m,60d">15 menit, sekitar 60 hari</option></select></label></div>
+<ol><li><a class="tombol utama" id="i-tautan" target="_blank" rel="noopener noreferrer" href="#">Buka data BBCA</a></li><li>Halaman yang terbuka berisi teks angka. Tekan Ctrl+A lalu Ctrl+C untuk menyalin semuanya. Kalau gagal, simpan halamannya dengan Ctrl+S dan pilih berkasnya di bawah.</li><li>Kembali ke sini dan tempel dengan Ctrl+V.<textarea id="i-tempel" aria-label="Tempel data di sini" placeholder="Tempel di sini" spellcheck="false"></textarea></li></ol>
+<p class="kecil redup">Kalau kode dan jarak barnya sama, data baru digabung dengan yang lama. Jadi data 1 menit bisa ditabung tiap minggu. Yahoo bukan sumber resmi BEI: pakai untuk keperluan sendiri dan jangan disebarkan ulang.</p>
+<h3>Atau pakai berkas CSV</h3>
+<div class="jatuh" id="jatuh"><p>Ekspor dari TradingView, AmiBroker, MetaTrader, atau Excel. Kolomnya: tanggal dan jam, open, high, low, close, volume.</p><input type="file" id="i-berkas" multiple accept=".csv,.txt,.tsv,.json" aria-label="Pilih berkas CSV"><label class="cek" style="font-weight:400"><input type="checkbox" id="i-lot"><span>Volume di berkas ini dalam lot, bukan lembar</span></label></div>
+</div></dialog>
+<div class="roti" id="roti" role="status" hidden></div>
+<script src="mesin.js"></script>
+<script src="aplikasi.js"></script>
+</body>
+</html>
