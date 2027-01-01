@@ -86,7 +86,40 @@ def susun(D):
     return hari
 
 
+def saring(D, hari, s, ya):
+    """dua saringan tambahan yang berlaku untuk semua strategi: di atas VWAP, dan rentang kenaikan"""
+    B, sisa = D["bar"], set()
+    for h in hari:
+        pv = q = 0
+        for i in h.idx:
+            _, _, _, hi, lo, c, v = B[i]
+            pv, q = pv + (hi + lo + c) / 3 * v, q + v
+            vw = pv / q if q > 0 else (hi + lo + c) / 3
+            if i in ya and not (s["atasVwap"] and not c > vw * (1 + E)) and not (s["saringNaik"] and not s["naikMin"] - E <= (c / h.ref - 1) * 100 <= s["naikMaks"] + E):
+                sisa.add(i)
+    return sisa
+
+
+def sinyal_sore(D, hari, par):
+    """Sore kuat: naik k% sampai n%, rentang 14 hari sebelumnya minimal r%, 1 tick paling besar t% harga, hanya sesi 2"""
+    B, ya, lebar = D["bar"], set(), []
+    for h in hari:
+        lalu = lebar[-14:]
+        lebar.append(100 * (max(B[i][3] for i in h.idx) - min(B[i][4] for i in h.idx)) / h.ref)
+        if len(lalu) < 7 or math.fsum(lalu) / len(lalu) < par["r"] - E:
+            continue
+        for i in h.idx:
+            t, c = B[i][1], B[i][5]
+            naik = 100 * (c - h.ref) / h.ref
+            if t > 780 and par["k"] - E <= naik <= par["n"] + E and 100 * h.f / c <= par["t"] + E:
+                ya.add(i)
+    return ya
+
+
 def sinyal(D, hari, s, par):
+    if s["strategi"] == "sore":
+        ya = sinyal_sore(D, hari, par)
+        return saring(D, hari, s, ya) if s["atasVwap"] or s["saringNaik"] else ya
     B, N, K, st = D["bar"], par["n"], par["k"], s["strategi"]
     M, O, H, L, C, V = ([b[k] for b in B] for k in range(1, 7))
     n, ya = len(B), set()
@@ -154,7 +187,8 @@ def sinyal(D, hari, s, par):
 
 def jalan(D, hari, s, sig):
     B, fb, fj = D["bar"], s["feeB"] / 100, s["feeJ"] / 100
-    cepat, inap, bid = s["strategi"] not in ("bpjs", "bsjp"), s["strategi"] == "bsjp", s["caraBeli"] == "antre"
+    sore = s["strategi"] == "sore"  # tanpa target, stop, trailing, dan batas harian; ukurannya dari pembagian dana
+    cepat, inap, bid = s["strategi"] not in ("bpjs", "bsjp", "sore"), s["strategi"] in ("bsjp", "sore"), s["caraBeli"] == "antre"
     eq, trx, P, meterai, puncak, dd = s["modal"], [], None, 0, s["modal"], 0.0
     lewat = Counter(ara=0, modal=0, volume=0, antre=0)
 
@@ -188,7 +222,7 @@ def jalan(D, hari, s, sig):
             catat(laba)
             nilai += jadi * P["q"]
             beruntun, keluar_di, P = (0 if laba > 0 else beruntun + 1), i, None
-            if (s["rugiHari"] > 0 and awal - eq >= s["rugiHari"] / 100 * awal) or (s["rentet"] > 0 and beruntun >= s["rentet"]):
+            if not sore and ((s["rugiHari"] > 0 and awal - eq >= s["rugiHari"] / 100 * awal) or (s["rentet"] > 0 and beruntun >= s["rentet"])):
                 libur = True
 
         for z, i in enumerate(h.idx):
@@ -236,6 +270,9 @@ def jalan(D, hari, s, sig):
                             sl, tp = min(bawahkan(b * (1 - s["sl"] / 100), h.f), b - h.f), max(ataskan(b * (1 + s["tp"] / 100), h.f), b + h.f)
                         risiko = b * (1 + fb) - max(sl - s["selip"] * h.f, 0) * (1 - fj)
                         bisa = min(eq * s["risiko"] / 100 / risiko, eq * s["porsi"] / 100 / (b * (1 + fb))) / 100
+                        if sore:
+                            sl, tp = -math.inf, math.inf
+                            bisa = eq * (1 - s["kas"] / 100) / s["posisi"] / (b * (1 + fb)) / 100
                         ramai = (sum(B[k][6] for k in range(i - 20, i)) / 20 if i >= 20 else 0) * s["bagian"] / 100 / 100 if s["bagian"] > 0 else math.inf
                         lot = math.floor(min(bisa, ramai) + E)
                         if (harga if bid else o) >= h.atas or (not inap and tp > h.atas):
@@ -259,7 +296,7 @@ def jalan(D, hari, s, sig):
                     P["macet"] = True
                 else:
                     lepas(i, c, s["selip"], "arb" if P["macet"] else "pagi" if P["hari"] != x else "tutup")
-            if P and s["trail"] > 0:
+            if P and s["trail"] > 0 and not sore:
                 P["top"] = max(P["top"], hi)
                 baru = P["top"] - s["trail"] * h.f if s["satuan"] == "tick" else bawahkan(P["top"] * (1 - s["trail"] / 100), h.f)
                 if baru > P["sl"]:
@@ -278,10 +315,63 @@ def jalan(D, hari, s, sig):
     return trx, eq, meterai, dd * 100, lewat, P is not None
 
 
+def bagi(modal, posisi, kas, fee, harga):
+    """jatah sama rata dibulatkan turun, lalu sisa pembulatannya menambah lot pada saham yang nilainya paling kecil"""
+    boleh = modal * (100 - kas) / 100
+    jatah, satu = boleh / posisi, [100 * p * (1 + fee / 100) for p in harga]
+    lot = [int((jatah / b) + E) for b in satu]
+    while True:
+        bisa = [i for i, b in enumerate(satu) if sum(n * c for n, c in zip(lot, satu)) + b <= len(harga) * jatah + 1e-6 and (lot[i] + 1) * b <= 1.25 * jatah + 1e-6]
+        if not bisa:
+            return lot, modal - sum(n * c for n, c in zip(lot, satu))
+        lot[min(bisa, key=lambda i: (lot[i] * satu[i], i))] += 1
+
+
+def undian(biji):
+    """pembangkit angka acak yang sama dengan mesin (mulberry32), supaya undiannya bisa dicocokkan"""
+    a, B32 = biji, 0xFFFFFFFF
+    while True:
+        a = (a + 0x6D2B79F5) & B32
+        t = ((a ^ (a >> 15)) * (1 | a)) & B32
+        t = ((t + (((t ^ (t >> 7)) * (61 | t)) & B32)) & B32) ^ t
+        yield (t ^ (t >> 14)) / 4294967296
+
+
+def kira(k, hari):
+    """tiap hari membeli beberapa kandidat acak dan menjualnya besok; meterai dihitung dari putaran per hari"""
+    R, hasil, dalam = undian(k["biji"]), [], []
+    for _ in range(k["kali"]):
+        kas, puncak, turun, jualan = k["modal"], k["modal"], 0, 0
+        for _ in range(k["panjang"]):
+            calon, pilih = list(hari[int(next(R) * len(hari))]), []
+            for i in range(min(k["posisi"], len(calon))):
+                j = i + int(next(R) * (len(calon) - i))
+                calon[i], calon[j] = calon[j], calon[i]
+                pilih.append(calon[i])
+            beli = [p + k["masuk"] * f for p, f, _ in pilih]
+            lot, _ = bagi(kas, k["posisi"], k["kas"], 0.15, beli)
+            jual = [max(0, p * (1 + g / 100) - k["keluar"] * f) for p, f, g in pilih]
+            belanja = sum(100 * n * b for n, b in zip(lot, beli))
+            if k["meterai"] and jualan + belanja > 10_000_000:
+                kas -= 10_000
+            jualan = sum(100 * n * j for n, j in zip(lot, jual))
+            kas += jualan * 0.9975 - belanja * 1.0015
+            puncak = max(puncak, kas)
+            turun = max(turun, 1 - kas / puncak)
+        if k["meterai"] and jualan > 10_000_000:  # hari terakhir hanya menjual
+            kas -= 10_000
+            turun = max(turun, 1 - kas / puncak)
+        hasil.append(kas - k["modal"])
+        dalam.append(turun * 100)
+    hasil.sort(), dalam.sort()
+    q = lambda a, x: a[int(x * len(a))]
+    return dict(p5=q(hasil, 0.05), p25=q(hasil, 0.25), tengah=q(hasil, 0.5), p75=q(hasil, 0.75), p95=q(hasil, 0.95), rugi=100 * sum(x < 0 for x in hasil) / len(hasil), dd=q(dalam, 0.5), dd95=q(dalam, 0.95), turun10=100 * sum(x >= 10 for x in dalam) / len(dalam))
+
+
 hari, simpan, beda, total, sebab, per = [susun(D) for D in X["data"]], {}, 0, 0, Counter(), Counter()
 for n, k in enumerate(X["kasus"]):
     D, h, s = X["data"][k["x"]], hari[k["x"]], k["s"]
-    kunci = (k["x"], s["strategi"], k["par"]["n"], k["par"]["k"], s["atasVwap"], s["saringNaik"] and (s["naikMin"], s["naikMaks"]))
+    kunci = (k["x"], s["strategi"], tuple(sorted(k["par"].items())), s["atasVwap"], s["saringNaik"] and (s["naikMin"], s["naikMaks"]))
     if kunci not in simpan:
         simpan[kunci] = sinyal(D, h, s, k["par"])
     T, eq, mt, dd, lewat, sisa = jalan(D, h, s, simpan[kunci])
@@ -307,6 +397,17 @@ for n, k in enumerate(X["kasus"]):
         beda += 1
         if beda <= 6:
             print("BEDA kasus", n, "data", k["x"], s["strategi"], s["caraBeli"], "|", "; ".join(masalah[:2]))
+for b in X["bagi"]:
+    lot, sisa = bagi(*b["s"], b["harga"])
+    if lot != b["lot"] or abs(sisa - b["sisa"]) > 1e-4:
+        beda += 1
+        print("BEDA pembagian dana", b, lot, sisa)
+for k in X["kira"]:
+    a = kira(k, X["riset"])
+    if any(abs(a[x] - k["hasil"][x]) > 1e-3 for x in a):
+        beda += 1
+        print("BEDA perkiraan", k, a)
+print(f"{len(X['bagi'])} pembagian dana dan {len(X['kira'])} perkiraan dicocokkan")
 print(f"{len(X['kasus'])} setelan, {total} transaksi, setelan yang berbeda: {beda}")
 print("cara keluar:", dict(sebab))
 print("per strategi:", dict(per))

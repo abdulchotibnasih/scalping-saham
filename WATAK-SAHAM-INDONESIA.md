@@ -16,25 +16,25 @@ Harga saham di BEI bergerak dalam tick yang bertingkat. Kelompoknya ditentukan p
 | Rp2.000 sampai di bawah Rp5.000 | Rp10 |
 | Rp5.000 ke atas | Rp25 |
 
-Akibatnya, biaya melonjak tepat di batas kelompok. Tabel ini memakai fee beli 0,15%, fee jual 0,25%, dan slippage 1 tick di tiap sisi:
+Akibatnya, biaya melonjak tepat di batas kelompok. Tabel ini memakai fee beli 0,15%, fee jual 0,25%, dan slippage rata-rata setengah tick di tiap sisi:
 
 | Harga | 1 tick dari harga | Biaya sekali beli dan jual |
 |---|---|---|
-| Rp100 | 1,00% | 2,40% |
-| Rp199 | 0,50% | 1,41% |
-| **Rp200** | **1,00%** | **2,40%** |
-| Rp498 | 0,40% | 1,20% |
-| **Rp500** | **1,00%** | **2,40%** |
-| Rp1.000 | 0,50% | 1,40% |
-| Rp1.995 | 0,25% | 0,90% |
-| **Rp2.000** | **0,50%** | **1,40%** |
-| Rp4.990 | 0,20% | 0,80% |
-| **Rp5.000** | **0,50%** | **1,40%** |
-| Rp10.000 | 0,25% | 0,90% |
+| Rp100 | 1,00% | 1,40% |
+| Rp199 | 0,50% | 0,90% |
+| **Rp200** | **1,00%** | **1,40%** |
+| Rp498 | 0,40% | 0,80% |
+| **Rp500** | **1,00%** | **1,40%** |
+| Rp1.000 | 0,50% | 0,90% |
+| Rp1.995 | 0,25% | 0,65% |
+| **Rp2.000** | **0,50%** | **0,90%** |
+| Rp4.990 | 0,20% | 0,60% |
+| **Rp5.000** | **0,50%** | **0,90%** |
+| Rp10.000 | 0,25% | 0,65% |
 
 Harga yang sedikit di bawah batas kelompok paling ringan biayanya. Harga yang baru masuk kelompok berikutnya paling berat.
 
-**Yang dilakukan sistem:** target, stop, slippage, dan titik impas dihitung dalam tick sesuai kelompok harganya. Langkah Pilih saham menunjukkan seberapa sering gerak sahamnya cukup untuk menutup biaya.
+**Yang dilakukan sistem:** target, stop, slippage, dan titik impas dihitung dalam tick sesuai kelompok harganya. Sore kuat menolak saham yang 1 tick-nya lebih dari 0,8% harga.
 
 ## 2. Naiknya jauh, turunnya pendek, dan bisa terkunci
 
@@ -68,9 +68,11 @@ Batas harga untuk Papan Utama, Pengembangan, dan Ekonomi Baru, berlaku 1 Januari
 | Senin sampai Kamis | 09.00 sampai 12.00 | 13.30 sampai 15.49 |
 | Jumat | 09.00 sampai 11.30 | 14.00 sampai 15.49 |
 
-Pra-penutupan dimulai 15.50. Penelitian di BEI menemukan volume dan volatilitas membentuk huruf U: tinggi setelah buka, sepi di tengah hari, lalu naik lagi menjelang tutup.
+Pra-penutupan dimulai 15.50. Sebelum sesi 1 ada pra-pembukaan pukul 08.45 sampai 08.59. Sejak 9 Desember 2024 sesi itu berlaku untuk papan Utama, Pengembangan, dan Ekonomi Baru, tidak lagi hanya LQ45. Order jual dan beli dikumpulkan dulu, lalu dipertemukan di satu harga pembukaan. Peraturan bursa juga mengatur periode mulai 08.56 saat order tidak bisa lagi dibatalkan atau diubah, jadi pasang sebelum itu.
 
-**Yang dilakukan sistem:** jam beli diatur terpisah untuk sesi 1 dan sesi 2. Posisi bisa ditutup sebelum istirahat siang supaya tidak kena loncatan harga. Jam ramai tiap saham dihitung dari datanya sendiri. Pra-penutupan tidak dipakai untuk transaksi.
+Penelitian di BEI menemukan volume dan volatilitas membentuk huruf U: tinggi setelah buka, sepi di tengah hari, lalu naik lagi menjelang tutup.
+
+**Yang dilakukan sistem:** jam beli diatur terpisah untuk sesi 1 dan sesi 2. Posisi bisa ditutup sebelum istirahat siang supaya tidak kena loncatan harga. Jam ramai tiap saham dihitung dari datanya sendiri. Pra-penutupan tidak dipakai untuk membeli. Pra-pembukaan dipakai untuk menjual saham Sore kuat.
 
 ## 5. Biaya jual lebih mahal, plus bea meterai
 
@@ -85,7 +87,7 @@ Meterai paling terasa untuk modal kecil. Beli Rp5,5 juta lalu dijual di hari yan
 
 Karena satu tick cukup besar, harga sering diam di tempat dan antrean bid dan offer menumpuk.
 
-- **HAKA** (hajar kanan, langsung mengambil offer): pasti dapat, tetapi rugi satu tick sejak awal.
+- **HAKA** (hajar kanan, langsung mengambil offer): pasti dapat, tetapi rata-rata rugi setengah tick dari harga terakhir, karena harga terakhir kadang di bid dan kadang di offer.
 - **Antre di bid:** lebih murah, tetapi sering tidak dapat. Yang lebih berbahaya, antrean biasanya dapat justru saat harga sedang turun.
 
 **Yang dilakukan sistem:** kedua cara bisa diuji dan dibandingkan langsung. Antrean bid dianggap dapat hanya kalau harga turun melewatinya. Target dianggap kena hanya kalau harga menembusnya 1 tick, karena order jual Anda juga ikut antre.
@@ -102,13 +104,30 @@ BEI mengosongkan daftar saham yang boleh di-short untuk November 2026, Desember 
 - **BPJS (beli pagi jual sore):** ikut saham yang kuat sejak pagi, dijual sebelum tutup.
 - **BSJP (beli sore jual pagi):** beli saham yang kuat menjelang tutup, dijual besok pagi. Risikonya harga dibuka jauh di bawah stop.
 
-**Yang dilakukan sistem:** ketiganya bisa diuji dengan biaya lengkap. Loncatan harga semalam ikut dihitung: kalau dibuka di bawah stop, penjualannya memakai harga pembukaan, bukan harga stop.
+Ketiganya diuji di 518 saham dengan biaya lengkap. Open = Low dan BPJS rugi sekitar 1,2% per transaksi. BSJP biasa rugi 0,5%. Yang untung hanya BSJP dengan syarat ketat, di sistem ini disebut **Sore kuat**: saham yang sudah naik 5% sampai 20% hari itu dan biasa bergerak minimal 5% sehari, dijual tepat di pembukaan besok. Rinciannya di [RISET-SCALPING.md](RISET-SCALPING.md).
+
+**Yang dilakukan sistem:** Sore kuat menjadi strategi utama. Loncatan harga semalam ikut dihitung, dan pengamannya adalah pembagian dana ke beberapa saham.
 
 ## 9. Likuiditas timpang
 
 Saham besar ramai tetapi geraknya sempit. Saham lapis bawah geraknya jauh tetapi antreannya tipis.
 
 **Yang dilakukan sistem:** ukuran beli dibatasi 10% dari volume rata-rata per bar (bisa diubah), dan tiap saham dinilai sebelum diuji:
+
+Untuk Sore kuat:
+
+| Penilaian | Syaratnya |
+|---|---|
+| Layak dipantau | rentang harian rata-rata 14 hari minimal 5%, 1 tick paling besar 0,8% dari harga, dan 1 lot-nya muat di jatah Anda |
+| Kurang lincah | rentang hariannya di bawah 5% |
+| Tick mahal | 1 tick lebih dari 0,8% dari harga |
+| Terlalu mahal | 1 lot lebih besar dari jatah tiap saham |
+| Terlalu sepi | nilai transaksi di bawah Rp1 miliar sehari, atau lebih dari separuh bar kosong |
+| Rawan terkunci | terkunci ARB di lebih dari 5% hari |
+| Data kurang | data di bawah 7 hari |
+| Tidak bisa | papan Akselerasi atau Pemantauan Khusus, karena tidak ikut pra-pembukaan biasa |
+
+Untuk scalping cepat:
 
 | Penilaian | Syaratnya |
 |---|---|
@@ -130,6 +149,7 @@ Saham besar ramai tetapi geraknya sempit. Saham lapis bawah geraknya jauh tetapi
 - ARA dan ARB sampai 30 Juni 2027 (Kep-00186/BEI/12-2026): [CNBC Indonesia, 23 Desember 2026](https://www.cnbcindonesia.com/market/20261223223255-17-796957/bei-perpanjang-aturan-arb-saham-hingga-juni-2027-ini-rinciannya), [Bisnis.com, 25 Desember 2026](https://market.bisnis.com/read/20261225/7/2032032/bei-perpanjang-batas-arb-hingga-juni-2027)
 - ARB Rp1 untuk harga Rp11 sampai Rp14: [Bisnis.com, 20 Oktober 2026](https://market.bisnis.com/read/20261020/7/2014004/bei-ubah-batas-arb-saham-kategori-rp11-sampai-rp14-menjadi-rp1)
 - Papan Pemantauan Khusus dan jadwal lelangnya: [Katadata, 29 September 2026](https://katadata.co.id/finansial/bursa/6abb5e58440ef/mengenal-aturan-fca-di-pasar-saham-dan-mekanisme-perdagangannya-apa-yang-baru), [Bisnis.com, 28 September 2026](https://market.bisnis.com/read/20260928/7/2007687/bei-ubah-ketentuan-papan-pemantauan-khusus-fca-berlaku-hari-ini-289)
+- Pra-pembukaan untuk hampir semua saham: [EmitenNews, Desember 2024](https://emitennews.com/news/bei-saham-di-3-papan-ini-masuk-pre-opening-pada-9-desember-2024/10). Periode order tidak bisa dibatalkan: [Kontan, 6 Desember 2024](https://investasi.kontan.co.id/news/catat-mulai-2025-investor-tak-bisa-lagi-sembarangan-batalkan-pesanan-saham)
 - Jam perdagangan: [Metro TV News](https://www.metrotvnews.com/read/b7WCmZ00-wajib-tahu-simak-jam-operasional-perdagangan-saham-di-bei)
 - Pola U: volume, [Syamni, Jurnal Manajemen Teori dan Terapan 2009](https://e-journal.unair.ac.id/JMTT/article/download/2377/1732/5883); volatilitas di semua kelompok fraksi, [katalog Perpusnas](https://ios.perpusnas.go.id/Record/IOS18064.20281282/TOC)
 - Bea meterai per trade confirmation harian: [Kontan, penjelasan BEI](https://investasi.kontan.co.id/news/simak-penjelasan-detail-manajemen-bursa-efek-indonesia-terkait-pengenaan-bea-meterai), [Kontan, batas Rp10 juta](https://insight.kontan.co.id/news/mayoritas-anggota-bursa-jadi-pemungut-bea-meterai)

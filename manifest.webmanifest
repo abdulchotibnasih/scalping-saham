@@ -1,7 +1,7 @@
 {
   "name": "Scalping saham Indonesia",
   "short_name": "Scalping",
-  "description": "Pilih saham yang layak discalping, uji strateginya, lalu hitung tiket ordernya.",
+  "description": "Cari kandidat saham, uji strateginya, atur pembagian dananya, lalu hitung tiket ordernya.",
   "lang": "id",
   "id": "./",
   "start_url": "./",
@@ -16,6 +16,7 @@
   ],
   "shortcuts": [
     { "name": "Tiket order", "url": "./#tiket", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Atur dana", "url": "./#dana", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "Uji strategi", "url": "./#uji", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
     { "name": "Pilih saham", "url": "./#saham", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
