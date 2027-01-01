@@ -1097,11 +1097,11 @@ function putusanTiket(o, H, [terbukti, hasilUji]) {
   if (o.im.menang === null) return ['merah', 'Jangan: target terlalu dekat', `Kena target pun tetap rugi karena fee. Targetnya minimal ${nf(o.impas + o.f)}.`];
   if (!o.lot) return ['merah', 'Modalnya tidak cukup untuk 1 lot', `Dengan risiko ${ang(S.risiko)}% dan batas beli ${ang(S.porsi)}% dari ${rp(S.modal)}, saham ini terlalu mahal. Cari harga yang lebih rendah.`];
   const ss = Mesin.sesiHari(w.w),
-    bursa = w.w > 0 && w.w < 6,
+    bursa = Mesin.adaBursa(w.d, w.w),
     boleh = bursa && (gaya() === 'inap' ? w.m >= S.jamSore && w.m < ss[1][1] : ss.some(([a, b], i) => (i ? S.s2 : S.s1) && w.m >= Math.max(a, i ? S.a2 : S.a1) && w.m <= Math.min(b - 1, i ? S.b2 : S.b1)) && w.m < S.jamTutup),
-    sampai = { cepat: `paling lama ${nf(S.tahan)} menit`, harian: `sampai pukul ${jam(S.jamTutup)}`, inap: `paling lambat besok pukul ${jam(S.jamPagi)}` }[gaya()],
+    sampai = { cepat: `paling lama ${nf(S.tahan)} menit`, harian: `sampai pukul ${jam(S.jamTutup)}`, inap: `paling lambat pukul ${jam(S.jamPagi)} di hari bursa berikutnya` }[gaya()],
     isi = `Pasang jual di ${nf(o.tp)} begitu barangnya dapat. Keluar tanpa menawar kalau menyentuh ${nf(o.sl)}. Tahan ${sampai}.`;
-  if (!boleh) return ['kuning', bursa ? 'Di luar jam beli Anda' : 'Bursa sedang tutup', `Sekarang pukul ${jam(w.m)} WIB. Jam beli Anda: ${gaya() === 'inap' ? `mulai pukul ${jam(S.jamSore)}` : teksJendela()}. Rencananya: ${nf(o.lot)} lot di ${nf(o.harga)}.`];
+  if (!boleh) return ['kuning', bursa ? 'Di luar jam beli Anda' : 'Bursa tutup hari ini', `${bursa ? `Sekarang pukul ${jam(w.m)} WIB.` : 'Tidak ada perdagangan hari ini.'} Jam beli Anda: ${gaya() === 'inap' ? `mulai pukul ${jam(S.jamSore)}` : teksJendela()}. Rencananya: ${nf(o.lot)} lot di ${nf(o.harga)}.`];
   return [terbukti ? 'hijau' : 'kuning', `${S.caraBeli === 'antre' ? 'Antre' : 'Beli'} ${nf(o.lot)} lot di ${nf(o.harga)}`, `${terbukti ? '' : 'Hati-hati. '}${hasilUji} ${isi}`];
 }
 function gambarTiket() {

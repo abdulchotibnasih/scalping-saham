@@ -38,6 +38,7 @@ Semuanya ada di bagian atas `mesin.js`:
 
 - `fraksi` untuk tick, `persenAra` dan `persenArb` untuk batas harga, `batas` untuk pembulatan dan papan, `sesiHari` untuk jam sesi, `METERAI` untuk bea meterai.
 - `persenArb` mengikuti tanggal, karena data lama harus dihitung dengan aturan lama. **Tambahkan tanggal baru, jangan mengganti yang lama.**
+- `LIBUR` berisi hari bursa tutup tahun 2027. **Tambahkan kalender tahun berikutnya setiap Desember.**
 - `BERLAKU` adalah tanggal terakhir batas ARB yang sekarang. Setelah lewat, tiket menampilkan peringatan. **Cek sebelum 1 Juli 2027.**
 
 Setelah itu sesuaikan `uji/uji.js`, `uji/pembanding.py`, tabel di langkah Pilih saham (`index.html`), dan `WATAK-SAHAM-INDONESIA.md`.
@@ -90,4 +91,4 @@ Jangan mengganti nama-nama ini, karena setelan dan data lama bergantung padanya.
 - **Tiket hanya hijau kalau saham itu sudah diuji** dan hasilnya untung, minimal 30 transaksi, serta kecil kemungkinannya kebetulan. Selain itu kuning.
 - **Tidak ada penanda sinyal langsung,** karena aplikasi tidak punya harga real time.
 
-Huruf Overpass memakai lisensi SIL OFL, lihat `font-LICENSE.txt`.
+Huruf Overpass memakai lisensi SIL OFL, lihat `font-lisensi.txt`.

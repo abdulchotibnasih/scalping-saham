@@ -30,6 +30,11 @@ const Mesin = (() => {
   // perdagangan berkelanjutan; pra-penutupan mulai 15.50 tidak dipakai untuk transaksi
   const sesiHari = w => (w === 5 ? [[540, 690], [840, 950]] : [[540, 720], [810, 950]]);
 
+  // hari bursa tutup menurut kalender BEI 2027; Sabtu dan Minggu tidak ditulis. Tambahkan tahun berikutnya setiap akhir tahun
+  const LIBUR =
+    '2027-01-01 2027-01-05 2027-02-05 2027-03-08 2027-03-09 2027-03-10 2027-03-11 2027-03-12 2027-03-15 2027-03-25 2027-03-26 2027-05-06 2027-05-17 2027-05-18 2027-05-19 2027-05-20 2027-06-01 2027-08-17 2027-12-24 2027-12-31'.split(' ');
+  const adaBursa = (tgl, w) => w > 0 && w < 6 && !LIBUR.includes(tgl);
+
   // ---------- waktu: menit WIB sejak 1 Januari 1970 ----------
   const tglDari = t => new Date(Math.floor(t / HARI) * 864e5).toISOString().slice(0, 10);
   const pekan = hr => (((hr + 4) % 7) + 7) % 7; // 0 = Minggu, 5 = Jumat
@@ -1178,7 +1183,7 @@ const Mesin = (() => {
   }
 
   return {
-    LOT, METERAI, BERLAKU, AWAL, STRATEGI, strategi, fraksi, persenAra, persenArb, batas, turun, naik, sesiHari, tglDari, median,
+    LOT, METERAI, BERLAKU, AWAL, STRATEGI, strategi, fraksi, persenAra, persenArb, batas, turun, naik, sesiHari, adaBursa, tglDari, median,
     rapikan, bacaTeks, angka, waktu, contoh, ema, vwap, rsi, rataVol, puncak, puncakAwal, sinyal, level, impas, slipBeli, biayaPersen, gayaDari, bolehBeli, aturPapan, profil, uji, ringkas, pengacak, undiUrutan
   };
 })();

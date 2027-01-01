@@ -150,6 +150,9 @@ uji('profil: peluang menutup biaya dihitung dari harga yang benar-benar tercapai
   sama([p.nilaiHari, p.lotModal, p.lotVol], [64e9, 250, 1000]); // 64 bar x 1 juta lembar x 1.000; 25 juta / 100.000; 10% dari 1 juta lembar
   dekat(p.biaya, 0.4 + 2 * 0.5);
 });
+uji('hari bursa: Sabtu, Minggu, dan libur BEI tutup', () => {
+  sama(['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-09', '2027-03-26'].map(t => M.adaBursa(t, new Date(t).getUTCDay())), [false, true, false, false, false]);
+});
 uji('profil: data di bawah 5 hari belum dinilai', () => {
   const d = M.contoh(4200, { nama: 'x', biji: 95, gerak: 3.2, vol: 5e5, lonjak: 6 }), ambil = n => { const H = d.H[n - 1].b; return M.rapikan(Array.from({ length: H }, (_, i) => { const x = d.H.findIndex(h => i < h.b); return [Date.parse(d.H[x].tgl) / 60000 + d.m[i], d.o[i], d.h[i], d.l[i], d.c[i], d.v[i]]; }), { ref0: d.H[0].tutup0 }); };
   sama(M.profil(ambil(4), M.AWAL).kelas, 'kurang'); A.notStrictEqual(M.profil(ambil(5), M.AWAL).kelas, 'kurang');
