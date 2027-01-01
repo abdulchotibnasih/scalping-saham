@@ -1,7 +1,8 @@
 // Membuat aplikasi bisa dibuka tanpa internet. Setelan, data saham, dan catatan tidak lewat sini.
-// Naikkan nomornya setiap kali isi repo berubah.
-const SIMPANAN = 'scalping-saham-3';
-const BERKAS = ['./', 'mesin.js', 'aplikasi.js', 'font.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
+// Naikkan VERSI setiap kali isi repo berubah, dan samakan dengan ?v= di dua baris terakhir index.html (diperiksa uji/uji.js).
+const VERSI = 4;
+const SIMPANAN = `scalping-saham-${VERSI}`;
+const BERKAS = ['./', `mesin.js?v=${VERSI}`, `aplikasi.js?v=${VERSI}`, 'font.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(SIMPANAN).then(c => c.addAll(BERKAS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

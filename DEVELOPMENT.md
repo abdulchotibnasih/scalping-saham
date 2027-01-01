@@ -81,8 +81,8 @@ Jangan mengganti nama-nama ini, karena setelan dan data lama bergantung padanya.
 
 ## Menerbitkan perubahan
 
-1. Naikkan nomor `SIMPANAN` di `sw.js` setiap kali isi repo berubah.
-2. Push ke `main`. GitHub Pages memperbarui alamat webnya dalam 1–2 menit.
+1. Naikkan `VERSI` di `sw.js`, lalu samakan `?v=` pada dua baris skrip terakhir di `index.html`. Nomor ini mencegah browser memakai campuran berkas lama dan baru. `node uji/uji.js` memeriksa keduanya sama.
+2. Push ke `main`. Alamat webnya berubah dalam 1–10 menit, karena GitHub menyimpan halaman lama sebentar.
 
 ## Keputusan yang sudah diambil
 

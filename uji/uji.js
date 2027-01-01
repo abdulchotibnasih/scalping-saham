@@ -150,6 +150,10 @@ uji('profil: peluang menutup biaya dihitung dari harga yang benar-benar tercapai
   sama([p.nilaiHari, p.lotModal, p.lotVol], [64e9, 250, 1000]); // 64 bar x 1 juta lembar x 1.000; 25 juta / 100.000; 10% dari 1 juta lembar
   dekat(p.biaya, 0.4 + 2 * 0.5);
 });
+uji('nomor versi di index.html sama dengan di sw.js', () => {
+  const baca = f => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), v = baca('sw.js').match(/const VERSI = (\d+);/)[1];
+  sama([...baca('index.html').matchAll(/<script src="(\w+\.js)\?v=(\d+)">/g)].map(m => [m[1], m[2]]), [['mesin.js', v], ['aplikasi.js', v]]);
+});
 uji('hari bursa: Sabtu, Minggu, dan libur BEI tutup', () => {
   sama(['2027-01-01', '2027-01-04', '2027-01-05', '2027-01-09', '2027-03-26'].map(t => M.adaBursa(t, new Date(t).getUTCDay())), [false, true, false, false, false]);
 });
