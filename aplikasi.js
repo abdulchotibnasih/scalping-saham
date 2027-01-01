@@ -48,6 +48,7 @@ const KELAS_SORE = {
   layak: ['hijau', 'Layak dipantau', 'layak dipantau'],
   sempit: ['merah', 'Kurang lincah', 'kurang lincah untuk Sore kuat'],
   tick: ['merah', 'Tick mahal', 'kena tick yang terlalu mahal'],
+  tinggi: ['merah', 'Harga tinggi', 'harganya terlalu tinggi untuk Sore kuat'],
   mahal: ['merah', 'Terlalu mahal', 'terlalu mahal untuk dana ini'],
   sepi: ['merah', 'Terlalu sepi', 'terlalu sepi untuk Sore kuat'],
   kurang: ['kuning', 'Data kurang', 'butuh data lebih banyak'],
@@ -74,7 +75,7 @@ const tulisHtml = (e, html) => {
 
 // ---------- keadaan ----------
 const CONTOH = [
-  { id: 'c1', nama: 'Contoh lincah', ket: 'Sering melonjak, sekitar Rp960', buat: n => Mesin.contoh(860, { nama: n, biji: 95, gerak: 3.6, vol: 2e6, lonjak: 6 }) },
+  { id: 'c1', nama: 'Contoh lincah', ket: 'Sering melonjak, sekitar Rp760', buat: n => Mesin.contoh(860, { nama: n, biji: 314, gerak: 3.6, vol: 2e6, lonjak: 6 }) },
   { id: 'c2', nama: 'Contoh saham besar', ket: 'Gerak sempit, sekitar Rp8.100', buat: n => Mesin.contoh(8000, { nama: n, biji: 11, gerak: 1.5, vol: 3e5, lonjak: 1 }) },
   { id: 'c3', nama: 'Contoh acak murni', ket: 'Tanpa pola, sekitar Rp1.600', buat: n => Mesin.contoh(1500, { nama: n, biji: 11, gerak: 3.4, vol: 6e5 }) }
 ];
@@ -88,8 +89,10 @@ let S = structuredClone(Mesin.AWAL),
   PETA = null;
 const aktif = () => DATA.find(x => x.id === V.data) || DATA[0];
 const gaya = () => Mesin.gayaDari(S);
-const polos = () => !!Mesin.strategi(S.strategi).polos; // Sore kuat: tanpa target dan stop
+const polos = () => !!Mesin.strategi(S.strategi).polos; // Sore kuat: tanpa target dan stop, lewat dua lelang
 const syarat = k => S.par.sore?.[k] ?? Mesin.strategi('sore').p[k].awal;
+// Jam memasang order lelang di BEI. Di menit-menit terakhir order tidak bisa dibatalkan, jadi berhenti sebelum itu.
+const LELANG = { beli: [950, 956], jual: '08.45 sampai 08.55' }; // pra-penutupan 15.50 sampai 15.55, pra-pembukaan
 const kelas = () => (polos() ? KELAS_SORE : KELAS);
 
 // batas wajar tiap isian: [nama, satuan, min, maks, langkah]
@@ -104,6 +107,7 @@ const MEDAN = {
   feeB: ['Fee beli', '%', 0, 3, 0.01],
   feeJ: ['Fee jual', '%', 0, 3, 0.01],
   selip: ['Slippage', 'tick per sisi', 0, 20, 0.5],
+  selipL: ['Meleset di lelang', 'tick per sisi', 0, 5, 0.25],
   modal: ['Dana', 'juta rupiah', 0.1, 1e6, 1],
   posisi: ['Dibagi ke', 'saham', 1, 5, 1],
   kas: ['Sisakan kas', '%', 0, 90, 5],
@@ -153,6 +157,11 @@ function pulihkan(o) {
     for (const k of ['strategi', 'selip', 'jamSore', 'jamPagi']) delete s[k];
     if (s.modal === 50e6) delete s.modal;
   }
+  // syarat Sore kuat diganti setelah pasar berubah (Oktober 2026), jadi angka lama yang pernah diubah tidak dipakai lagi
+  if (s.selipL === undefined && s.par) {
+    s.par = { ...s.par };
+    delete s.par.sore;
+  }
   for (const k in Mesin.AWAL) {
     if (k === 'par' || typeof s[k] !== typeof Mesin.AWAL[k] || (typeof s[k] === 'number' && !Number.isFinite(s[k]))) continue;
     S[k] = s[k];
@@ -172,14 +181,14 @@ function pulihkan(o) {
   for (const k of ['view', 'data', 'tgl', 'gx', 'gy', 'saring']) if (typeof v[k] === 'string') V[k] = v[k];
   if (Array.isArray(v.grup)) V.grup = v.grup.filter(x => typeof x === 'string');
   for (const [id, p] of Object.entries(v.papan || {})) if (PAPAN[p]) V.papan[id] = p;
-  if (v.tiket && typeof v.tiket === 'object') V.tiket = { kode: String(v.tiket.kode || '').slice(0, 8), kemarin: +v.tiket.kemarin || 0, harga: +v.tiket.harga || 0, papan: PAPAN[v.tiket.papan] ? v.tiket.papan : 'utama', rentang: +v.tiket.rentang || 0, lot: +v.tiket.lot || 0 };
+  if (v.tiket && typeof v.tiket === 'object') V.tiket = { kode: String(v.tiket.kode || '').slice(0, 8), kemarin: +v.tiket.kemarin || 0, harga: +v.tiket.harga || 0, papan: PAPAN[v.tiket.papan] ? v.tiket.papan : 'utama', tinggi: +v.tiket.tinggi || 0, lot: +v.tiket.lot || 0 };
   if (Array.isArray(v.bagi) && v.bagiTgl === kini().d) {
     V.bagiTgl = v.bagiTgl;
     V.bagi = Array.from({ length: 5 }, (_, i) => barisKosong(v.bagi[i]));
   }
 }
 // satu baris di Atur dana: saham yang mau dibeli sore ini
-const barisKosong = (b = {}) => ({ kode: String(b?.kode || '').slice(0, 8), kemarin: +b?.kemarin || 0, harga: +b?.harga || 0, rentang: +b?.rentang || 0 });
+const barisKosong = (b = {}) => ({ kode: String(b?.kode || '').slice(0, 8), kemarin: +b?.kemarin || 0, harga: +b?.harga || 0, tinggi: +b?.tinggi || 0 });
 const keadaan = () => ({ S, V: { ...V, tampil: undefined } });
 let tundaSimpan;
 const simpan = () => {
@@ -367,14 +376,15 @@ function kalimatSore(p, d) {
   const g = nf(p.rentang, 1);
   return {
     khusus: 'Saham ini diperdagangkan lewat lelang berkala dan tidak ikut pra-pembukaan biasa. Anda tidak bisa keluar cepat kalau harganya berbalik.',
-    akselerasi: 'Papan Akselerasi tidak ikut sesi pra-pembukaan, padahal di situlah Sore kuat dijual.',
+    akselerasi: 'Papan Akselerasi tidak ikut lelang pra-pembukaan, padahal di situlah Sore kuat dijual.',
+    tinggi: `Harganya Rp${nf(p.harga)}, sedangkan batasnya di bawah Rp${nf(syarat('h'))}. Dalam dua tahun terakhir, kandidat semahal ini rata-rata tidak memberi hasil.`,
     kurang: `Datanya baru ${p.hari} hari. Rentang harian rata-rata baru bisa dihitung setelah 7 hari.`,
     sepi: `Nilai transaksinya sekitar ${rp(p.nilaiHari)} per hari dan ${nf(p.kosong)}% bar-nya kosong. Syaratnya minimal Rp1 miliar supaya bisa keluar besok pagi.`,
     tick: `1 tick-nya ${nf(p.tickPersen, 2)}% dari harga, sedangkan batasnya ${ang(syarat('t'))}%. Selisih beli dan jualnya saja sudah memakan keunggulannya.`,
-    sempit: `Rentang hariannya rata-rata ${g}%, di bawah syarat ${ang(syarat('r'))}%. Di riset, saham yang biasa bergerak sesempit ini tidak memberi keunggulan.`,
+    sempit: `Rentang hariannya rata-rata ${g}%, di bawah syarat ${ang(syarat('r'))}%. Sejak Oktober 2026, kandidat yang biasa bergerak sesempit ini rata-rata tidak memberi hasil.`,
     mahal: `1 lot butuh ${rp(p.harga * Mesin.LOT)}, sedangkan jatah tiap saham ${rp((S.modal * Mesin.porsiDari(S)) / 100)}. Ubah pembagiannya di Atur dana, atau cari harga yang lebih rendah.`,
     rawan: `Dari ${p.hari} hari, ${p.kunciArb} hari sempat terkunci ARB. Saat itu tidak ada pembeli, jadi Anda bisa tidak keluar besok paginya.`,
-    layak: `Rentang hariannya rata-rata ${g}% dan 1 tick ${nf(p.tickPersen, 2)}% dari harga, jadi syarat dasarnya terpenuhi. Belinya tetap menunggu hari saat saham ini naik ${ang(syarat('k'))}% sampai ${ang(syarat('n'))}%.`
+    layak: `Rentang hariannya rata-rata ${g}% dan 1 tick ${nf(p.tickPersen, 2)}% dari harga, jadi syarat dasarnya terpenuhi. Belinya tetap menunggu hari saat saham ini naik ${ang(syarat('k'))}% sampai ${ang(syarat('n'))}%, dan dalam seminggu sudah naik minimal ${ang(syarat('m'))}%.`
   }[p.kelas];
 }
 function gambarSaham() {
@@ -414,37 +424,50 @@ function gambarSaham() {
   $('#lb-papan').textContent = `Papan pencatatan ${x.nama}`;
   $('#f-papan').value = d.papan;
   // biaya menurut harga
-  const k = Mesin.slipBeli(S) + S.selip,
-    b = h => nf(Mesin.biayaPersen(h, S), 2) + '%';
-  $('#t-gergaji').textContent = `Sekali beli dan jual memakan fee ${nf(S.feeB + S.feeJ, 2)}% ditambah ${ang(k)} tick slippage. Di Rp1.995 totalnya ${b(1995)}, tetapi begitu masuk Rp2.000 menjadi ${b(2000)}. Harga yang sedikit di bawah batas fraksi selalu paling ringan.`;
+  const B = setelanBiaya(),
+    k = Mesin.slipBeli(B) + B.selip,
+    b = h => nf(Mesin.biayaPersen(h, B), 2) + '%';
+  $('#t-gergaji').textContent = ps
+    ? `Di lelang, semua order yang bertemu mendapat satu harga, jadi biayanya hanya fee ${nf(S.feeB + S.feeJ, 2)}%. Grafik ini biayanya kalau membeli dan menjual di luar lelang, lalu meleset ${ang(S.selip)} tick di tiap sisi: ${b(1995)} di Rp1.995, dan ${b(200)} di Rp200. Karena itu Sore kuat hanya lewat dua lelang.`
+    : `Sekali beli dan jual memakan fee ${nf(S.feeB + S.feeJ, 2)}% ditambah ${ang(k)} tick slippage. Di Rp1.995 totalnya ${b(1995)}, tetapi begitu masuk Rp2.000 menjadi ${b(2000)}. Harga yang sedikit di bawah batas fraksi selalu paling ringan.`;
   gambarGergaji();
   // jam ramai
   const top = p.jam.reduce((a, z) => (z.gerak > a.gerak ? z : a), p.jam[0]),
     isiJam = z => ({ n: z.nama });
-  $('#t-jam').textContent = `Paling bergerak mulai ${top.nama}, rata-rata ${nf(top.gerak, 1)} tick per bar ${d.menit} menit. Jam beli Anda sekarang: ${ps ? `sekitar pukul ${jam(S.jamSore)}` : teksJendela()}.`;
+  $('#t-jam').textContent = `Paling bergerak mulai ${top.nama}, rata-rata ${nf(top.gerak, 1)} tick per bar ${d.menit} menit. ${ps ? 'Sore kuat dibeli setelah itu, di pra-penutupan pukul 15.50 sampai 15.55.' : `Jam beli Anda sekarang: ${teksJendela()}.`}`;
   $('#g-gerak').innerHTML = batang(p.jam.map(z => ({ ...isiJam(z), v: z.gerak, w: 'i-biasa' })), v => nf(v, 1) + ' tick');
   $('#g-nilai').innerHTML = batang(p.jam.map(z => ({ ...isiJam(z), v: z.bagian, w: 'i-biasa' })), v => nf(v) + '%');
 }
 const teksJendela = () => [S.s1 && `sesi 1 pukul ${jam(S.a1)} sampai ${jam(S.b1)}`, S.s2 && `sesi 2 pukul ${jam(S.a2)} sampai ${jam(S.b2)}`].filter(Boolean).join(', ') || 'tidak ada';
 
-// syarat mencari kandidat, mengikuti angka yang sedang dipakai
+// Grafik biaya menurut harga: untuk Sore kuat yang digambar adalah biaya kalau TIDAK lewat lelang
+const setelanBiaya = () => (polos() ? { ...S, strategi: 'breakout', caraBeli: 'haka' } : S);
+
+// syarat mencari kandidat, mengikuti angka yang sedang dipakai. Nama metriknya ditulis persis seperti di Screener Stockbit.
 function gambarKandidat() {
-  const [k, n, r, t] = ['k', 'n', 'r', 't'].map(q => ang(syarat(q))),
+  const [k, n, m, b, r, h, j, t] = ['k', 'n', 'm', 'b', 'r', 'h', 'j', 't'].map(syarat),
+    jatah = (S.modal * Mesin.porsiDari(S)) / 100,
+    ramai = Math.max(1e9, Math.ceil((jatah * 100) / 5e8) * 5e8), // order paling banyak 1% dari transaksi sehari
+    us = v => v.toLocaleString('en-US'), // Stockbit menulis angkanya dengan koma
     // harga yang tick-nya terlalu mahal: dari awal kelompok fraksi sampai tick / batas
     mahal = [[0, 200, 1], [200, 500, 2], [500, 2000, 5], [2000, 5000, 10], [5000, Infinity, 25]]
-      .map(([a, b, f]) => [a, Math.min(b, Math.ceil(f / (syarat('t') / 100) / f - 1e-9) * f), f])
+      .map(([a, b, f]) => [a, Math.min(b, h, Math.ceil(f / (t / 100) / f - 1e-9) * f), f])
       .filter(([a, b]) => b > a)
-      .map(([a, b, f]) => (a ? `Rp${nf(a)} sampai Rp${nf(b - f)}` : `di bawah Rp${nf(b)}`)),
-    jatah = (S.modal * Mesin.porsiDari(S)) / 100,
-    ramai = Math.max(1e9, Math.ceil((jatah * 100) / 5e8) * 5e8); // order paling banyak 1% dari transaksi sehari
-  $('#kandidat-jam').textContent = `Cari kandidat pukul ${jam(S.jamSore - 15)}`;
+      .map(([a, b, f]) => (a ? `Rp${nf(a)} sampai Rp${nf(b - f)}` : `di bawah Rp${nf(b)}`));
   $('#l-syarat').innerHTML = [
-    [`Naik ${k}% sampai ${n}% dari penutupan kemarin`, 'Yang naiknya lebih kecil, keunggulannya habis untuk biaya. Yang lebih tinggi jarang ada, dan hasilnya tidak lebih baik.'],
-    [`Rentang harian rata-rata minimal ${r}%`, 'Rata-rata jarak harga terendah ke tertinggi dalam dua minggu terakhir. Di bawah itu hasil risetnya sekitar nol.'],
-    [`1 tick paling besar ${t}% dari harga`, mahal.length ? `Lewati harga ${mahal.join(', ')}.` : 'Semua kelompok harga memenuhi syarat ini.'],
-    [`Nilai transaksi minimal ${juta(ramai)} sehari`, ramai > 1e9 ? 'Supaya order Anda di bawah 1% dari transaksi sehari, dan besok pagi ada yang membeli.' : 'Supaya besok pagi ada yang membeli saham Anda.'],
-    ['Belum menyentuh ARA, dan bukan papan Pemantauan Khusus atau Akselerasi', 'Dua papan itu tidak ikut sesi pra-pembukaan, tempat saham ini dijual.']
-  ].map(([a, b]) => `<li><b>${a}</b><span>${b}</span></li>`).join('');
+    [`Naik ${ang(k)}% sampai ${ang(n)}% hari ini`, '1 Day Price Returns (%)', 'Range', `${k}\u00a0to\u00a0${n}`],
+    [`Naik minimal ${ang(m)}% dalam seminggu`, '1 Week Price Returns (%)', '≥', m],
+    ...(b < 1000 ? [[`Naik paling banyak ${ang(b)}% dalam sebulan`, '1 Month Price Returns (%)', '≤', b]] : []),
+    [`Harganya di bawah Rp${nf(h)}`, 'Current Price', '<', us(h)],
+    [`Ramai, minimal ${juta(ramai)} sehari`, 'Value (Today)', '≥', us(ramai)],
+    [`Biasa bergerak jauh, rata-rata minimal ${ang(r)}% sehari`, 'Previous Average Daily Range 14', '≥', `${bulat(r / 100)} x Previous Price`],
+    [`Sudah turun minimal ${ang(j)}% dari puncaknya hari ini`, 'Current Price', '≤', `${bulat(1 - j / 100)} x High Price`]
+  ].map(([a, b, c, d]) => `<li><b>${a}</b><span><span>${b}</span> <i>${c}</i> <span>${d}</span></span></li>`).join('');
+  $('#l-cek').innerHTML = [
+    [`1 tick paling besar ${ang(t)}% dari harga.`, mahal.length ? `Lewati harga ${mahal.length > 1 ? mahal.slice(0, -1).join(', ') + ', dan ' + mahal.at(-1) : mahal[0]}.` : 'Semua harga memenuhi syarat ini.'],
+    ['Belum ARA, dan tidak ada suspensi, UMA, atau notasi khusus.', 'Saham seperti ini bisa tidak terjual besok paginya.'],
+    ['Bukan papan Pemantauan Khusus atau Akselerasi.', 'Dua papan itu tidak ikut lelang pra-pembukaan, tempat sahamnya dijual.']
+  ].map(([a, b]) => `<li><b>${a}</b> ${b}</li>`).join('');
 }
 
 let GR = null,
@@ -512,7 +535,8 @@ function gambarGergaji() {
     bw = T - 26,
     lx = Math.log(kanan / kiri),
     x = p => L + (Math.log(p / kiri) / lx) * (W - L - K),
-    B = p => Mesin.biayaPersen(p, S),
+    sb = setelanBiaya(),
+    B = p => Mesin.biayaPersen(p, sb),
     hi = Math.max(B(kiri), B(200), B(500)) * 1.04,
     y = v => at + (1 - v / hi) * (bw - at),
     st = langkahRapi(hi, 4),
@@ -524,7 +548,7 @@ function gambarGergaji() {
     let d = '';
     for (let i = 0; i <= 30; i++) {
       const p = a * (b / a) ** (i / 30),
-        t = [x(p), y(Mesin.biayaPersen(p, S, f))];
+        t = [x(p), y(Mesin.biayaPersen(p, sb, f))];
       jejak.push(t);
       d += `${i ? 'L' : 'M'}${t[0].toFixed(1)} ${t[1].toFixed(1)}`;
     }
@@ -541,7 +565,7 @@ function gambarGergaji() {
     const p = q.d.c[q.d.n - 1];
     if (p < kiri || p > kanan) continue;
     const X = x(p),
-      Y = y(Mesin.biayaPersen(p, S, q.d.f)),
+      Y = y(Mesin.biayaPersen(p, sb, q.d.f)),
       w = q.nama.length * 7.4 + 8;
     q.titik = `<circle cx="${X.toFixed(1)}" cy="${Y.toFixed(1)}" r="${q === A ? 8 : 5.5}" fill="var(${q === A ? '--merah' : '--redup'})" stroke="var(--bg)" stroke-width="2"/>`;
     jejak.push([X, Y]);
@@ -584,16 +608,62 @@ function gambarUji() {
   clearTimeout(tUji2);
   tUji2 = setTimeout(hitungKetahanan, 140);
 }
-// hasil riset di data asli: rata-rata bersih per transaksi di periode uji
+// hasil riset di data asli: rata-rata bersih per transaksi sejak Oktober 2026
 function gambarRapor() {
-  $('#t-rapor').textContent = `Semua strategi diuji dengan setelan awalnya di ${nf(Riset.saham)} saham BEI, lalu dinilai di periode yang tidak dipakai untuk mencari aturannya (Juli 2022 sampai Januari 2023). Ini rata-rata hasil per transaksi setelah fee 0,40% dan selisih harga setengah tick di tiap sisi.`;
+  const a = Riset.lama,
+    b = Riset.strategi.sore;
+  $('#t-ritme').textContent = `Beli sore tidak semudah dulu. Sebelum Oktober, ${a.lalu.naik} dari 100 saham yang naik kuat sampai sore dibuka lebih tinggi besoknya. Sejak Oktober tinggal ${a.kini.naik}. Dengan syarat yang sekarang lebih ketat, angkanya ${b.kini.naik}, dan rata-rata bersihnya ${plus(b.kini.bersih, 2)}% per transaksi.`;
+  gambarRitme();
+  $('#t-rapor').textContent = `Rata-rata per transaksi setelah biaya. Sore kuat dan BSJP memakai harga penutupan dan pembukaan resmi dari semua saham BEI, dengan fee 0,40%. Strategi lain memakai data per menit 20 saham besar sejak 20 Oktober, ditambah selisih harga setengah tick di tiap sisi.`;
   $('#g-rapor').innerHTML = batang(
     Mesin.STRATEGI.map(q => {
-      const u = Riset.strategi[q.id].uji;
+      const u = Riset.strategi[q.id].kini;
       return { n: q.nama, k: `${nf(u.n)} transaksi`, v: u.bersih, b: `menang ${u.menang}%` };
     }).sort((a, b) => b.v - a.v),
     v => plus(v, 2) + '%'
   );
+}
+// berapa persen kandidat yang besoknya dibuka naik, per kuartal: syarat lama dan syarat sekarang
+let GT = null;
+function gambarRitme() {
+  const el = $('#g-ritme'),
+    W = el.clientWidth,
+    T = el.clientHeight,
+    K = Riset.kuartal,
+    n = K.length;
+  if (!W) return;
+  const sempit = W < 560,
+    L = 42,
+    kanan = sempit ? 20 : 132,
+    at = 14,
+    bw = T - 46,
+    lo = 40,
+    hi = 70,
+    x = i => L + 14 + (i / (n - 1)) * (W - L - 14 - kanan),
+    y = v => at + ((hi - v) / (hi - lo)) * (bw - at),
+    jalur = k => K.map((q, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(q[k]).toFixed(1)}`).join('');
+  let g = '';
+  for (let v = lo; v <= hi; v += 10) g += `<path d="M${L} ${y(v).toFixed(1)}H${W - kanan + 14}" stroke="var(--garis)"/><text x="${L - 8}" y="${(y(v) + 4.5).toFixed(1)}" text-anchor="end">${v}%</text>`;
+  K.forEach(([nama, thn], i) => {
+    if (!sempit || i % 2) g += `<text x="${x(i).toFixed(1)}" y="${T - 24}" text-anchor="${sempit && i === n - 1 ? 'end' : 'middle'}"${sempit && i === n - 1 ? ' dx="16"' : ''}>${nama}</text>`;
+    if (!i || K[i - 1][1] !== thn) g += `<text x="${(x(i) - (sempit ? 0 : 24)).toFixed(1)}" y="${T - 5}" style="font-weight:800;fill:var(--ink)">${thn}</text>`;
+  });
+  g += `<g class="sorot" style="display:none"><path d="M0 ${at}V${bw}" stroke="var(--redup)"/></g><path d="${jalur(2)}" fill="none" stroke="var(--redup)" stroke-width="2" stroke-linejoin="round"/><path d="${jalur(3)}" fill="none" stroke="var(--tekshijau)" stroke-width="3" stroke-linejoin="round"/>`;
+  for (const [k, c] of [[2, '--redup'], [3, '--tekshijau']])
+    K.forEach((q, i) => {
+      const akhir = i === n - 1;
+      g += `<circle cx="${x(i).toFixed(1)}" cy="${y(q[k]).toFixed(1)}" r="${akhir ? 6.5 : 4.5}" fill="var(${akhir && k === 2 ? '--merah' : c})" stroke="var(--bg)" stroke-width="2"/>`;
+    });
+  const [, , a, b] = K[n - 1];
+  for (const [v, t] of [[b, 'Syarat sekarang'], [a, 'Syarat lama']])
+    g += sempit
+      ? `<text x="${(x(n - 1) + 8).toFixed(1)}" y="${(y(v) + (v === a ? 24 : -13)).toFixed(1)}" text-anchor="end" style="fill:var(--ink);font-weight:800;font-size:16px;paint-order:stroke;stroke:var(--bg);stroke-width:4px">${v}%</text>`
+      : `<text x="${(x(n - 1) + 15).toFixed(1)}" y="${(y(v) + 1).toFixed(1)}" style="fill:var(--ink);font-weight:800;font-size:18px">${v}%</text><text x="${(x(n - 1) + 15).toFixed(1)}" y="${(y(v) + 18).toFixed(1)}">${t}</text>`;
+  el.setAttribute('viewBox', `0 0 ${W} ${T}`);
+  el.setAttribute('aria-label', `Persen kandidat yang besoknya dibuka naik. Syarat lama: ${K.map(q => q[2]).join(', ')}. Syarat sekarang: ${K.map(q => q[3]).join(', ')}.`);
+  el.innerHTML = g;
+  $('#k-ritme').hidden = !sempit;
+  GT = { n, pos: x, isi: i => `<b>${K[i][0]} ${K[i][1]}</b><span>Syarat sekarang <b>${K[i][3]}%</b></span><span>Syarat lama <b>${K[i][2]}%</b></span>` };
 }
 const namaBiaya = () => (R.meterai ? 'fee, slippage, dan meterai' : 'fee dan slippage');
 function putusan() {
@@ -601,23 +671,23 @@ function putusan() {
     l = U.lewat;
   if (r.khusus) return ['merah', 'Saham ini tidak bisa discalping', 'Papan Pemantauan Khusus memakai lelang berkala, jadi tidak ada jual beli terus-menerus untuk diuji. Pilih saham lain, atau ganti papannya di Pilih saham kalau salah.'];
   if (!r.n) {
-    const sebab = l.antre ? `Ada ${l.antre} sinyal, tetapi antrean bid-nya tidak pernah dapat barang. Coba HAKA atau tunggu lebih lama.` : l.volume ? `Ada ${l.volume} sinyal, tetapi volumenya terlalu kecil untuk batas ${nf(S.bagian)}% dari volume.` : l.modal ? 'Ada sinyal, tetapi modalnya tidak cukup untuk membeli 1 lot dengan batas risiko ini.' : l.ara ? 'Semua sinyalnya muncul terlalu dekat dengan ARA.' : 'Dengan setelan ini, sinyal belinya tidak pernah muncul di jam yang diizinkan.';
-    return ['kuning', polos() ? 'Lolos riset, tapi belum muncul di saham ini' : 'Belum ada transaksi', polos() ? `${sebab} ${jarangSore()}` : sebab + ' Longgarkan syarat membeli atau jam transaksinya.'];
+    const sebab = l.lelang ? `Ada ${l.lelang} sinyal, tetapi penutupannya lewat harga limit, jadi tidak dapat.` : l.antre ? `Ada ${l.antre} sinyal, tetapi antrean bid-nya tidak pernah dapat barang. Coba HAKA atau tunggu lebih lama.` : l.volume ? `Ada ${l.volume} sinyal, tetapi volumenya terlalu kecil untuk batas ${nf(S.bagian)}% dari volume.` : l.modal ? 'Ada sinyal, tetapi modalnya tidak cukup untuk membeli 1 lot dengan batas risiko ini.' : l.ara ? 'Semua sinyalnya muncul terlalu dekat dengan ARA.' : polos() ? 'Syaratnya belum pernah terpenuhi di data ini.' : 'Dengan setelan ini, sinyal belinya tidak pernah muncul di jam yang diizinkan.';
+    return ['kuning', polos() ? 'Sinyalnya belum muncul di saham ini' : 'Belum ada transaksi', polos() ? `${sebab} ${jarangSore()}` : sebab + ' Longgarkan syarat membeli atau jam transaksinya.'];
   }
-  if (r.n < 30 && polos()) return ['kuning', `Lolos riset, tapi di saham ini baru ${r.n} transaksi`, `Hasil bersihnya ${rpT(r.bersih)}, belum bisa dinilai. ${jarangSore()}`];
+  if (r.n < 30 && polos()) return ['kuning', `Baru ${r.n} transaksi di saham ini`, `Hasil bersihnya ${rpT(r.bersih)}, belum bisa dinilai. ${jarangSore()}`];
   if (r.n < 30) return ['kuning', `Baru ${r.n} transaksi, belum bisa dinilai`, `Hasil bersihnya ${rpT(r.bersih)}. Dengan transaksi sesedikit ini, untung atau rugi masih mudah terjadi karena kebetulan. Tambah hari data atau longgarkan syarat membeli.`];
   if (r.bersih <= 0) return ['merah', `Rugi ${rp(-r.bersih)} setelah biaya`, r.kotor > 0 ? `Sinyalnya sendiri untung ${rp(r.kotor)}, tapi ${namaBiaya()} memakan ${rp(r.biaya)}.` : `Sinyalnya sudah rugi ${rp(-r.kotor)} sebelum biaya, lalu ${namaBiaya()} menambah ${rp(r.biaya)}.`];
   if (r.p > 0.05) return ['kuning', `Untung ${rp(r.bersih)}, tapi belum meyakinkan`, `Kalau strategi ini sebenarnya impas, hasil sebagus ini masih muncul sekitar 1 dari ${nf(Math.max(2, Math.round(1 / r.p)))} kali karena kebetulan. Uji lagi dengan hari atau saham lain.`];
   return ['hijau', `Untung ${rp(r.bersih)} setelah biaya`, `Sinyalnya menghasilkan ${rp(r.kotor)}, ${namaBiaya()} memakan ${rp(r.biaya)}. Cek dulu uji ketahanannya di bawah sebelum percaya angka ini.`];
 }
 // peluang sinyal Sore kuat muncul di satu saham pada satu hari, menurut riset
-const jarangSore = () => `Di riset, sinyalnya muncul rata-rata sekali dalam ${nf(Riset.hariSaham / Riset.hari.flat().length)} hari per saham. Jadi buktinya bukan dari satu saham, tetapi dari ${nf(Riset.saham)} saham di bawah ini.`;
+const jarangSore = () => `Di satu saham, sinyalnya memang hanya muncul rata-rata sekali dalam ${nf(Riset.hariSaham / (Riset.strategi.sore.lalu.n + Riset.strategi.sore.kini.n))} hari. Jadi buktinya dikumpulkan dari ${nf(Riset.saham)} saham, di bawah ini.`;
 function gambarPita() {
   const x = aktif(),
     r = R,
     [w, j, t] = putusan();
   $('#pita').className = 'pita w-' + w;
-  $('#p-asal').textContent = `${x.nama}, bar ${x.d.menit} menit, ${x.d.H.length} hari bursa. ${Mesin.strategi(S.strategi).nama}, ${S.caraBeli === 'antre' ? 'antre di bid' : 'HAKA'}.`;
+  $('#p-asal').textContent = `${x.nama}, bar ${x.d.menit} menit, ${x.d.H.length} hari bursa. ${Mesin.strategi(S.strategi).nama}, ${polos() ? 'lewat dua lelang' : S.caraBeli === 'antre' ? 'antre di bid' : 'HAKA'}.`;
   $('#p-judul').textContent = j;
   $('#p-teks').textContent = t;
   $('#p-contoh').hidden = x.d.sumber !== 'contoh';
@@ -653,7 +723,12 @@ function gambarModal() {
     bw = T - 24;
   let hi = Math.max(...A, ...B),
     lo = Math.min(...A, ...B);
-  if (hi - lo < 1e4) hi = lo + 1e6;
+  const sempit = S.modal * 0.004; // supaya hasil yang hampir nol tidak terlihat seperti lonjakan
+  if (hi - lo < sempit) {
+    const m = (hi + lo) / 2;
+    hi = m + sempit / 2;
+    lo = m - sempit / 2;
+  }
   const pad = (hi - lo) * 0.06;
   hi += pad;
   lo -= pad;
@@ -729,20 +804,22 @@ function gambarSetelan() {
   for (const q of Mesin.STRATEGI) $('#os-' + q.id).innerHTML = hasil(q.id === S.strategi ? R : coba(d, { ...S, strategi: q.id }));
   $('#r-data').textContent = `${x.nama}, ${d.H.length} hari`;
   $('#r-masuk').textContent = `${st.nama}: ${singkatan()}`;
-  $('#r-cara').textContent = S.caraBeli === 'antre' ? `Antre di bid, batal setelah ${S.antreBar} bar` : 'HAKA, langsung ambil offer';
   const ps = polos();
-  $('#r-keluar').textContent = ps ? 'Di pembukaan hari berikutnya' : `Target ${ang(S.tp)}${unit}, stop ${ang(S.sl)}${unit}${gy === 'cepat' ? `, paling lama ${S.tahan} menit` : ''}`;
-  $('#r-jam').textContent = ps ? `Beli sekitar ${jam(S.jamSore)}, jual besok mulai ${jam(S.jamPagi)}` : gy === 'inap' ? `Beli mulai ${jam(S.jamSore)}, jual besok paling lambat ${jam(S.jamPagi)}` : `${[S.s1 && `${jam(S.a1)} sampai ${jam(S.b1)}`, S.s2 && `${jam(S.a2)} sampai ${jam(S.b2)}`].filter(Boolean).join(', ') || 'Tidak ada jam beli'}, dijual ${jam(S.jamTutup)}`;
-  $('#r-biaya').textContent = `Beli ${nf(S.feeB, 2)}%, jual ${nf(S.feeJ, 2)}%, slippage ${ang(S.selip)} tick${S.meterai ? ', meterai' : ''}`;
+  $('#r-cara').textContent = S.caraBeli === 'antre' ? `Antre di bid, batal setelah ${S.antreBar} bar` : 'HAKA, langsung ambil offer';
+  $('#r-keluar').textContent = ps ? 'Di lelang pembukaan hari bursa berikutnya' : `Target ${ang(S.tp)}${unit}, stop ${ang(S.sl)}${unit}${gy === 'cepat' ? `, paling lama ${S.tahan} menit` : ''}`;
+  $('#r-jam').textContent = ps ? 'Pasang beli 15.50, pasang jual besok 08.45' : gy === 'inap' ? `Beli mulai ${jam(S.jamSore)}, jual besok paling lambat ${jam(S.jamPagi)}` : `${[S.s1 && `${jam(S.a1)} sampai ${jam(S.b1)}`, S.s2 && `${jam(S.a2)} sampai ${jam(S.b2)}`].filter(Boolean).join(', ') || 'Tidak ada jam beli'}, dijual ${jam(S.jamTutup)}`;
+  $('#r-biaya').textContent = `Beli ${nf(S.feeB, 2)}%, jual ${nf(S.feeJ, 2)}%, ${ps ? `meleset di lelang ${ang(S.selipL)}` : `slippage ${ang(S.selip)}`} tick${S.meterai ? ', meterai' : ''}`;
   $('#r-modal').textContent = ps ? `${juta(S.modal)} dibagi ke ${S.posisi} saham` : `${rp(S.modal)}, risiko ${ang(S.risiko)}% per transaksi`;
-  // dua cara membeli dibandingkan langsung
-  const lain = coba(d, { ...S, caraBeli: S.caraBeli === 'antre' ? 'haka' : 'antre' }),
-    [haka, bid] = S.caraBeli === 'antre' ? [lain, R] : [R, lain];
-  $('#ket-cara').innerHTML = `${S.caraBeli === 'antre' ? 'Order dipasang di harga terakhir lalu menunggu. Tanpa slippage saat membeli, tetapi tidak dapat barang kalau harga langsung naik.' : `Hajar kanan: langsung mengambil offer. Pasti dapat, tetapi kena slippage ${ang(S.selip)} tick saat membeli.`} <b>Di saham ini HAKA ${plus(haka.persen, 1)}% dari ${haka.n} transaksi, antre ${plus(bid.persen, 1)}% dari ${bid.n} transaksi.</b>`;
+  // dua cara membeli dibandingkan langsung. Sore kuat selalu lewat lelang
+  if (!ps) {
+    const lain = coba(d, { ...S, caraBeli: S.caraBeli === 'antre' ? 'haka' : 'antre' }),
+      [haka, bid] = S.caraBeli === 'antre' ? [lain, R] : [R, lain];
+    $('#ket-cara').innerHTML = `${S.caraBeli === 'antre' ? 'Order dipasang di harga terakhir lalu menunggu. Tanpa slippage saat membeli, tetapi tidak dapat barang kalau harga langsung naik.' : `Hajar kanan: langsung mengambil offer. Pasti dapat, tetapi kena slippage ${ang(S.selip)} tick saat membeli.`} <b>Di saham ini HAKA ${plus(haka.persen, 1)}% dari ${haka.n} transaksi, antre ${plus(bid.persen, 1)}% dari ${bid.n} transaksi.</b>`;
+  }
   const i = Mesin.impas(d.c[d.n - 1], d.f, S),
     awal = `Di harga Rp${nf(d.c[d.n - 1])}, 1 tick = Rp${d.f} (${nf((d.f / d.c[d.n - 1]) * 100, 2)}%).`;
   $('#ket-impas').innerHTML = ps
-    ? `${awal} Strategi ini tidak memakai target dan stop, karena harga yang loncat semalam melewati keduanya. Di riset, memasang stop di sore yang sama tidak memperbaiki hasil, dan menunggu sampai 30 menit setelah buka mengubah rata-rata untung menjadi rugi. <b>Pengamannya adalah ukuran: bagi ke beberapa saham.</b>`
+    ? `${awal} Strategi ini tidak memakai target dan stop, karena harga yang loncat semalam melewati keduanya. Semuanya dijual di satu harga pembukaan. Jangan menunggu harga naik dulu: sejak Oktober 2026, kandidatnya rata-rata turun ${nf(-Riset.ditahan, 1)}% dari pembukaan sampai penutupan. <b>Pengamannya adalah ukuran: bagi ke beberapa saham.</b>`
     : (i.menang === null
       ? `${awal} <b>Target ini terlalu dekat:</b> walau kena target, hasilnya tetap rugi karena fee. Harga harus naik minimal ${i.tick} tick dari harga beli supaya impas.`
       : `${awal} Kena target untung bersih ${nf(i.untung, 1)} tick, kena stop rugi bersih ${nf(i.rugi, 1)} tick. <b>Butuh menang ${nf(i.menang)}% supaya impas.</b>`) + { cepat: '', harian: ' BPJS ditahan sampai jam jual sore, jadi batas waktu dan istirahat siang tidak dipakai.', inap: ' BSJP dibawa semalam. Kalau besok dibuka jauh di bawah stop, ruginya lebih besar dari angka ini.' }[gy];
@@ -772,12 +849,15 @@ function gambarIsian() {
   const ps = polos();
   $('#m-keluar').innerHTML = ps ? '' : ['tp', 'sl', 'trail', ...(gy === 'cepat' ? ['tahan'] : [])].map(isian).join('');
   $('#w-satuan').hidden = ps;
-  $('#m-biaya').innerHTML = ['feeB', 'feeJ', 'selip'].map(isian).join('');
+  $('#m-biaya').innerHTML = ['feeB', 'feeJ', ps ? 'selipL' : 'selip'].map(isian).join('');
+  $('#w-tembus').hidden = ps;
   $('#m-modal').innerHTML = (ps ? ['modal', 'posisi', 'kas', 'bagian'] : ['modal', 'risiko', 'porsi', 'bagian', 'maksHari', 'rugiHari', 'rentet', 'jeda']).map(isian).join('');
   for (const k of WAKTU) $('#f-' + k).value = jam(S[k]).replace('.', ':');
   for (const k of CENTANG) $('#f-' + k).checked = S[k];
   $('#jam-cepat').hidden = gy === 'inap';
-  $('#jam-inap').hidden = gy !== 'inap';
+  $('#jam-inap').hidden = gy !== 'inap' || ps;
+  $('#jam-lelang').hidden = !ps;
+  $('[data-g=cara]').hidden = ps;
   $('#w-istirahat').hidden = gy !== 'cepat';
   $('#w-s1').hidden = !S.s1;
   $('#w-s2').hidden = !S.s2;
@@ -795,20 +875,24 @@ function gambarBiaya() {
     return;
   }
   const per = v => v / r.unit,
-    b = [['fee', r.fee], ['slippage', r.selip], ['bea meterai', r.meterai]].sort((a, z) => z[1] - a[1])[0];
+    b = [['fee', r.fee], ['selisih harga', r.selip], ['bea meterai', r.meterai]].sort((a, z) => z[1] - a[1])[0];
   $('#t-biaya').textContent = `Rata-rata per transaksi, sinyalnya ${r.tickKotor >= 0 ? 'menghasilkan' : 'merugi'} ${nf(Math.abs(r.tickKotor), 1)} tick, sedangkan biayanya ${nf(r.tickBiaya, 1)} tick. Yang paling besar ${b[0]}, ${nf((b[1] / (r.biaya || 1)) * 100)}% dari semua biaya.`;
   $('#g-biaya').innerHTML = batang(
     [
       { n: 'Hasil sinyal', v: r.tickKotor, b: rpT(r.kotor) },
       { n: 'Fee', v: -per(r.fee), w: 'i-biasa', b: rp(-r.fee) },
-      { n: 'Slippage', v: -per(r.selip), w: 'i-biasa', b: rp(-r.selip) },
+      ...(r.selip ? [{ n: 'Selisih harga', v: -per(r.selip), w: 'i-biasa', b: rp(-r.selip) }] : []),
       ...(r.meterai ? [{ n: 'Bea meterai', k: `${nf(r.meterai / Mesin.METERAI.tarif)} hari`, v: -per(r.meterai), w: 'i-biasa', b: rp(-r.meterai) }] : []),
       { n: '<b>Sisa untuk Anda</b>', v: per(r.bersih), b: rpT(r.bersih) }
     ],
     v => plus(v, 1) + ' tick'
   );
 }
+// Sore kuat dibeli di lelang penutupan pukul 16.00, bukan di jam bar sinyalnya
+const jamBeli = t => jam(polos() ? 960 : aktif().d.m[t.i]);
 function gambarPecahan() {
+  $('#s-pecahan').hidden = polos(); // jam beli dan cara keluarnya selalu sama
+  if (polos()) return;
   const T = U.trx,
     d = aktif().d,
     J = new Map();
@@ -833,7 +917,7 @@ function garisStrategi(d, H, x) {
   for (const k in st.p) p[k] = S.par[st.id]?.[k] ?? st.p[k].awal;
   const G = [],
     datar = (nama, v, dari = 0) => G.push({ n: nama, a: { get: i => (d.m[i] >= dari ? v : NaN) }, w: '--oranye' });
-  if (st.id !== 'ema' || S.atasVwap) G.push({ n: 'VWAP', a: Mesin.vwap(d), w: '--biru' });
+  if (!['ema', 'sore'].includes(st.id) || S.atasVwap) G.push({ n: 'VWAP', a: Mesin.vwap(d), w: '--biru' });
   if (st.id === 'breakout') G.push({ n: `Tertinggi ${p.n} bar`, a: Mesin.puncak(d, p.n), w: '--oranye' });
   if (st.id === 'orb') datar(`Tertinggi ${p.n} menit awal`, Mesin.puncakAwal(d, p.n)[x], 540 + p.n);
   if (st.id === 'vwap') G.push({ n: `EMA ${p.n}`, a: Mesin.ema(d, p.n), w: '--oranye' });
@@ -971,7 +1055,7 @@ function gambarHari() {
     }
   };
   $('#l-hari').innerHTML = T.length
-    ? T.map((t, k) => `<li><b>${k + 1}</b><span>Beli ${t.x === x ? '' : tgl(d.H[t.x].tgl) + ' '}${jam(d.m[t.i])} di ${ang(t.masuk)}, jual ${t.xj === x ? '' : tgl(d.H[t.xj].tgl) + ' '}${jam(d.m[t.j])} di ${ang(t.keluar)}. ${ALASAN[t.alasan]}, ${nf(t.lembar / 100)} lot.</span><b class="${warna(t.bersih)}">${rpT(t.bersih)}</b></li>`).join('')
+    ? T.map((t, k) => `<li><b>${k + 1}</b><span>Beli ${t.x === x ? '' : tgl(d.H[t.x].tgl) + ' '}${jamBeli(t)} di ${ang(t.masuk)}, jual ${t.xj === x ? '' : tgl(d.H[t.xj].tgl) + ' '}${jam(d.m[t.j])} di ${ang(t.keluar)}. ${ALASAN[t.alasan]}, ${nf(t.lembar / 100)} lot.</span><b class="${warna(t.bersih)}">${rpT(t.bersih)}</b></li>`).join('')
     : '<li style="grid-template-columns:1fr"><span class="redup">Tidak ada transaksi di hari ini.</span></li>';
 }
 
@@ -1137,6 +1221,7 @@ function gambarTrx() {
   if (R.meterai) c.push(`Bea meterai ${rp(R.meterai)} dipotong per hari, jadi tidak tercantum di tiap transaksi.`);
   if (R.ganda) c.push(`${R.ganda} transaksi menyentuh target dan stop di bar yang sama, dan dihitung rugi.${d.menit > 1 && R.ganda > R.n * 0.1 ? ' Data 1 menit akan memberi jawaban yang lebih pasti.' : ''}`);
   if (l.antre) c.push(`${l.antre} antrean bid batal karena tidak dapat barang.`);
+  if (l.lelang) c.push(`${l.lelang} sinyal tidak dapat karena penutupannya lewat harga limit.`);
   if (l.ara) c.push(`${l.ara} sinyal dilewati karena terlalu dekat dengan ARA.`);
   if (l.volume) c.push(`${l.volume} sinyal dilewati karena volumenya terlalu tipis.`);
   if (l.modal) c.push(`${l.modal} sinyal dilewati karena modalnya tidak cukup untuk 1 lot.`);
@@ -1145,7 +1230,7 @@ function gambarTrx() {
   for (const b of $$('[data-saring]')) b.setAttribute('aria-pressed', b.dataset.saring === V.saring);
   $('#l-trx').innerHTML =
     T.slice(0, V.tampil)
-      .map(t => `<tr><td data-l="Tanggal"><button type="button" data-hari="${d.H[t.x].tgl}">${tgl(d.H[t.x].tgl, true)}</button></td><td data-l="Beli">${jam(d.m[t.i])} di ${ang(t.masuk)}</td><td data-l="${t.x === t.xj ? 'Jual' : 'Jual besok'}">${t.x === t.xj ? '' : '<span class="bsk">besok </span>'}${jam(d.m[t.j])} di ${ang(t.keluar)}</td><td class="ki" data-l="Keluar karena">${ALASAN[t.alasan]}</td><td data-l="Lot">${nf(t.lembar / 100)}</td><td data-l="Sebelum biaya">${rpT(t.kotor)}</td><td data-l="Setelah fee"><b class="${warna(t.bersih)}">${rpT(t.bersih)}</b></td></tr>`)
+      .map(t => `<tr><td data-l="Tanggal"><button type="button" data-hari="${d.H[t.x].tgl}">${tgl(d.H[t.x].tgl, true)}</button></td><td data-l="Beli">${jamBeli(t)} di ${ang(t.masuk)}</td><td data-l="${t.x === t.xj ? 'Jual' : 'Jual besok'}">${t.x === t.xj ? '' : '<span class="bsk">besok </span>'}${jam(d.m[t.j])} di ${ang(t.keluar)}</td><td class="ki" data-l="Keluar karena">${ALASAN[t.alasan]}</td><td data-l="Lot">${nf(t.lembar / 100)}</td><td data-l="Sebelum biaya">${rpT(t.kotor)}</td><td data-l="Setelah fee"><b class="${warna(t.bersih)}">${rpT(t.bersih)}</b></td></tr>`)
       .join('') || '<tr><td colspan="7" class="redup">Tidak ada transaksi.</td></tr>';
   $('#lagi').hidden = T.length <= V.tampil;
   $('#lagi').textContent = `Tampilkan ${Math.min(25, T.length - V.tampil)} lagi dari ${T.length}`;
@@ -1156,7 +1241,7 @@ async function unduh() {
   const d = aktif().d,
     b = x => Math.round(x),
     isi = [['No', 'Tanggal beli', 'Jam beli', 'Harga beli', 'Tanggal jual', 'Jam jual', 'Harga jual', 'Lot', 'Keluar karena', 'Sebelum biaya', 'Fee', 'Slippage', 'Setelah fee dan slippage']];
-  U.trx.forEach((t, i) => isi.push([i + 1, d.H[t.x].tgl, jam(d.m[t.i]).replace('.', ':'), t.masuk, d.H[t.xj].tgl, jam(d.m[t.j]).replace('.', ':'), t.keluar, t.lembar / 100, ALASAN[t.alasan], b(t.kotor), b(t.fee), b(t.selip), b(t.bersih)]));
+  U.trx.forEach((t, i) => isi.push([i + 1, d.H[t.x].tgl, jamBeli(t).replace('.', ':'), t.masuk, d.H[t.xj].tgl, jam(d.m[t.j]).replace('.', ':'), t.keluar, t.lembar / 100, ALASAN[t.alasan], b(t.kotor), b(t.fee), b(t.selip), b(t.bersih)]));
   const teks = '\uFEFF' + isi.map(r => r.join(';')).join('\r\n'),
     nama = `backtest-${aktif().nama}-${S.strategi}.csv`.replace(/[^\p{L}\p{N}._ -]/gu, '').replace(/\s+/g, '-');
   try {
@@ -1180,76 +1265,90 @@ window.claude?.use?.('downloads').then(x => (unduhan = x)).catch(() => {});
 
 // ==================== 3. atur dana ====================
 const DANA = [1e6, 5e6, 10e6, 25e6, 50e6, 100e6];
-// tiga mutu eksekusi: selisih harga beli dan jual dalam tick
-const EKSEKUSI = [
-  { nama: 'Rapi', ket: 'beli meleset setengah tick, jual tepat di harga pembukaan', o: { masuk: 0.5, keluar: 0 } },
-  { nama: 'Wajar', ket: 'beli dan jual meleset setengah tick', o: { masuk: 0.5, keluar: 0.5 } },
-  { nama: 'Meleset', ket: 'beli dan jual meleset 1 tick penuh', o: { masuk: 1, keluar: 1 } }
+// Tiga keadaan yang dibandingkan, semuanya dari hari-hari sejak Oktober 2026.
+// susut: bagian keunggulan yang hilang. meleset: selisih harga tiap sisi dalam tick
+const SKENARIO = [
+  { nama: 'Sejak Oktober', ket: 'pasarnya tetap seperti Oktober sampai Desember 2026, beli dan jual lewat dua lelang' },
+  { nama: 'Untung separuh', ket: 'sama, tetapi rata-rata untungnya menyusut separuh. Pola yang ditemukan dari data lama biasanya memang mengecil setelah dipakai', susut: 0.5 },
+  { nama: 'Tanpa lelang', ket: 'pasarnya sama, tetapi beli sebelum 15.50 dan jual setelah bursa buka, jadi meleset setengah tick di tiap sisi', meleset: 0.5 }
 ];
+// kejadian buruk jarang, jadi untuk menilai risiko kedua masa digabung supaya contohnya cukup banyak
+const HARI_SEMUA = [...Riset.hari.lalu, ...Riset.hari.kini];
+const undiHari = (hari, s, { meleset = s.selipL, susut = 0 } = {}) =>
+  Mesin.perkiraan(susut ? hari.map(h => h.map(([p, f, g]) => [p, f, g - susut * rataRiset()])) : hari, s, { masuk: meleset, keluar: meleset });
 // contoh isian, hanya ditampilkan abu-abu sampai Anda mengetik
 const CONTOH_BAGI = [
-  { kode: 'SAHAM A', kemarin: 680, harga: 730, rentang: 6.5 },
-  { kode: 'SAHAM B', kemarin: 1240, harga: 1385, rentang: 5.8 },
-  { kode: 'SAHAM C', kemarin: 322, harga: 344, rentang: 7.1 },
-  { kode: 'SAHAM D', kemarin: 2150, harga: 2330, rentang: 5.4 },
-  { kode: 'SAHAM E', kemarin: 158, harga: 172, rentang: 8.2 }
+  { kode: 'SAHAM A', kemarin: 680, harga: 730, tinggi: 745 },
+  { kode: 'SAHAM B', kemarin: 1240, harga: 1385, tinggi: 1420 },
+  { kode: 'SAHAM C', kemarin: 322, harga: 344, tinggi: 356 },
+  { kode: 'SAHAM D', kemarin: 1650, harga: 1785, tinggi: 1830 },
+  { kode: 'SAHAM E', kemarin: 158, harga: 172, tinggi: 178 }
 ];
-// rata-rata bersih per transaksi di riset, dengan fee Anda sekarang dan eksekusi yang wajar
+// hasil bersih satu kandidat di riset, dengan fee Anda sekarang
+const bersihKandidat = ([p, f, g]) => ((p * (1 + g / 100) - S.selipL * f) * (1 - S.feeJ / 100)) / ((p + S.selipL * f) * (1 + S.feeB / 100)) - 1;
+// rata-rata bersih per transaksi sejak Oktober 2026, %
 const rataRiset = (() => {
-  let simpanan = '';
-  let hasil = 0;
+  let simpanan = '',
+    hasil = 0;
   return () => {
-    const k = `${S.feeB}|${S.feeJ}`;
+    const k = `${S.feeB}|${S.feeJ}|${S.selipL}`;
     if (k !== simpanan) {
-      const a = bersihRiset();
-      hasil = (a.reduce((m, v) => m + v, 0) / a.length) * 100;
+      const a = Riset.hari.kini.flat();
+      hasil = (a.reduce((m, q) => m + bersihKandidat(q), 0) / a.length) * 100;
       simpanan = k;
     }
     return hasil;
   };
 })();
-const rentangData = kode => {
-  const x = kode && DATA.find(y => y.mentah && y.nama.toUpperCase() === kode);
-  return x ? Mesin.rentangHari(x.d).kini : NaN;
-};
-// apakah saham ini memenuhi syarat Sore kuat: [warna, tanda pendek, penjelasan]
-function syaratSore(q) {
-  const papan = q.papan || 'utama';
-  if (papan !== 'utama') return ['merah', 'Tidak bisa', `${PAPAN[papan]} tidak ikut sesi pra-pembukaan biasa, tempat saham ini harus dijual.`];
-  const f = Mesin.fraksi(q.kemarin),
-    [atas, bawah] = Mesin.batas(q.kemarin, kini().d, f),
-    naik = (q.harga / q.kemarin - 1) * 100,
-    tick = (f / q.harga) * 100,
-    [k, n, r, t] = ['k', 'n', 'r', 't'].map(syarat);
-  if (q.harga > atas || q.harga < bawah) return ['merah', 'Cek harganya', `Dengan penutupan ${nf(q.kemarin)}, harga hari ini hanya bisa ${nf(bawah)} sampai ${nf(atas)}.`];
-  if (Math.abs(q.harga / f - Math.round(q.harga / f)) > 1e-9) return ['merah', 'Cek harganya', `Fraksinya Rp${f}, jadi harganya harus kelipatan ${f}.`];
-  if (q.harga >= atas) return ['merah', 'Sudah ARA', 'Hampir tidak ada yang menjual di harga ini.'];
-  if (naik < k - 1e-9) return ['merah', 'Belum kuat', `Baru ${naik < 0 ? 'berubah' : 'naik'} ${nf(naik, 1)}%, syaratnya minimal ${ang(k)}%.`];
-  if (naik > n + 1e-9) return ['merah', 'Terlalu tinggi', `Sudah naik ${nf(naik, 1)}%, batasnya ${ang(n)}%.`];
-  if (tick > t + 1e-9) return ['merah', 'Tick mahal', `1 tick ${nf(tick, 2)}% dari harga, batasnya ${ang(t)}%.`];
-  if (!(q.rentang > 0)) return ['kuning', 'Cek rentangnya', `Naik ${nf(naik, 1)}%. Isi rentang hariannya, minimal ${ang(r)}%.`];
-  if (q.rentang < r - 1e-9) return ['merah', 'Kurang lincah', `Rentang hariannya ${nf(q.rentang, 1)}%, syaratnya minimal ${ang(r)}%.`];
-  return ['hijau', 'Masuk', `Naik ${nf(naik, 1)}%, rentang ${nf(q.rentang, 1)}%, 1 tick ${nf(tick, 2)}%.`];
-}
-// hasil bersih per transaksi di riset dari yang terburuk, misalnya kuantilRiset(0.05) = 1 dari 20 terburuk
-const bersihRiset = () => Riset.hari.flat().map(([p, f, g]) => ((p * (1 + g / 100) - 0.5 * f) * (1 - S.feeJ / 100)) / ((p + 0.5 * f) * (1 + S.feeB / 100)) - 1).sort((x, y) => x - y);
+// kuantilRiset(0.05) = 1 dari 20 terburuk
+const bersihRiset = () => HARI_SEMUA.flat().map(bersihKandidat).sort((x, y) => x - y);
 const kuantilRiset = x => {
   const a = bersihRiset();
   return a[Math.floor(x * a.length)];
 };
+// rata-rata jumlah saham yang benar-benar bisa dibeli sehari, karena tidak tiap hari ada kandidat
+const rataDibeli = n => Riset.hari.kini.reduce((a, h) => a + Math.min(n, h.length), 0) / Riset.hari.kini.length;
+// harga limit paling tinggi di pra-penutupan supaya syaratnya tetap terpenuhi
+function batasBeli(q) {
+  const f = Mesin.fraksi(q.kemarin),
+    [atas] = Mesin.batas(q.kemarin, kini().d, f);
+  return q.tinggi > 0 ? Mesin.batasLelang(q.kemarin, q.tinggi, atas, f, Mesin.nilaiPar(S, Mesin.strategi('sore')), q.harga) : q.harga;
+}
+// apakah saham ini memenuhi syarat Sore kuat: [warna, tanda pendek, penjelasan].
+// Kenaikan seminggu dan sebulan, rentang harian, dan nilai transaksinya sudah disaring di Screener.
+function syaratSore(q) {
+  const papan = q.papan || 'utama';
+  if (papan !== 'utama') return ['merah', 'Tidak bisa', `${PAPAN[papan]} tidak ikut lelang pra-pembukaan biasa, tempat saham ini harus dijual.`];
+  const f = Mesin.fraksi(q.kemarin),
+    [atas, bawah] = Mesin.batas(q.kemarin, kini().d, f),
+    naik = (q.harga / q.kemarin - 1) * 100,
+    tick = (f / q.harga) * 100,
+    pas = v => Math.abs(v / f - Math.round(v / f)) < 1e-9,
+    [k, n, h, j, t] = ['k', 'n', 'h', 'j', 't'].map(syarat);
+  if (q.harga > atas || q.harga < bawah) return ['merah', 'Cek harganya', `Dengan penutupan ${nf(q.kemarin)}, harga hari ini hanya bisa ${nf(bawah)} sampai ${nf(atas)}.`];
+  if (!pas(q.harga)) return ['merah', 'Cek harganya', `Fraksinya Rp${f}, jadi harganya harus kelipatan ${f}.`];
+  if (q.harga >= atas) return ['merah', 'Sudah ARA', 'Hampir tidak ada yang menjual di harga ini.'];
+  if (naik < k - 1e-9) return ['merah', 'Belum kuat', `Baru ${naik < 0 ? 'berubah' : 'naik'} ${nf(naik, 1)}%, syaratnya minimal ${ang(k)}%.`];
+  if (naik > n + 1e-9) return ['merah', 'Naik berlebihan', `Sudah naik ${nf(naik, 1)}%, batasnya ${ang(n)}%.`];
+  if (q.harga >= h) return ['merah', 'Harga tinggi', `Harganya ${nf(q.harga)}, syaratnya di bawah ${nf(h)}. Dalam dua tahun terakhir, kandidat semahal ini rata-rata tidak memberi hasil.`];
+  if (tick > t + 1e-9) return ['merah', 'Tick mahal', `1 tick ${nf(tick, 2)}% dari harga, batasnya ${ang(t)}%.`];
+  if (!(q.tinggi > 0)) return ['kuning', 'Isi tertingginya', `Naik ${nf(naik, 1)}%. Isi harga tertinggi hari ini supaya limitnya bisa dihitung.`];
+  if (q.tinggi < q.harga || q.tinggi > atas || !pas(q.tinggi)) return ['merah', 'Cek harganya', `Harga tertinggi hari ini harus di antara ${nf(q.harga)} dan ${nf(atas)}, kelipatan ${f}.`];
+  const batas = batasBeli(q);
+  if (q.harga > batas) return ['merah', 'Menempel di puncak', `Syaratnya minimal ${ang(j)}% di bawah harga tertinggi hari ini, jadi paling mahal ${nf(batas)}. Tunggu sampai mendekati 15.50, siapa tahu harganya turun.`];
+  return ['hijau', 'Masuk', `Naik ${nf(naik, 1)}% hari ini, ${nf(((q.tinggi - q.harga) / q.kemarin) * 100, 1)}% di bawah tertingginya.`];
+}
 // dana dibagi ke baris yang lolos; baris merah tidak mendapat jatah
 function hitungBagi() {
   if (V.bagi && V.bagiTgl !== kini().d) V.bagi = null; // harga kemarin tidak berlaku lagi
-  const isi = V.bagi && V.bagi.some(b => b.kode || b.kemarin || b.harga || b.rentang) ? V.bagi : null,
-    B = (isi || CONTOH_BAGI).slice(0, S.posisi).map(b => {
-      const q = { ...b, rentang: b.rentang || rentangData(b.kode) };
-      return q.kemarin > 0 && q.harga > 0 ? { ...q, nilai: syaratSore(q) } : q;
-    }),
+  const isi = V.bagi && V.bagi.some(b => b.kode || b.kemarin || b.harga || b.tinggi) ? V.bagi : null,
+    // lot dihitung dari harga limit, supaya dananya pasti cukup berapa pun harga penutupannya
+    B = (isi || CONTOH_BAGI).slice(0, S.posisi).map(b => (b.kemarin > 0 && b.harga > 0 ? { ...b, nilai: syaratSore(b), batas: batasBeli(b) } : { ...b })),
     { jatah } = Mesin.bagiDana([], S),
-    mahal = b => ['merah', 'Terlalu mahal', `1 lot Rp${nf(b.harga * Mesin.LOT)}, jatahnya Rp${nf(jatah)}.`];
-  for (const b of B) if (b.nilai && b.nilai[0] !== 'merah' && b.harga * Mesin.LOT * (1 + S.feeB / 100) > jatah * 1.25) b.nilai = mahal(b);
+    mahal = b => ['merah', 'Terlalu mahal', `1 lot Rp${nf(b.batas * Mesin.LOT)}, jatahnya Rp${nf(jatah)}.`];
+  for (const b of B) if (b.nilai && b.nilai[0] !== 'merah' && b.batas * Mesin.LOT * (1 + S.feeB / 100) > jatah * 1.25) b.nilai = mahal(b);
   const lolos = B.filter(b => b.nilai && b.nilai[0] !== 'merah'),
-    D = Mesin.bagiDana(lolos.map(b => b.harga), S);
+    D = Mesin.bagiDana(lolos.map(b => b.batas), S);
   lolos.forEach((b, i) => {
     b.lot = D.lot[i];
     b.rupiah = D.nilai[i];
@@ -1260,7 +1359,7 @@ function hitungBagi() {
 // bea meterai per hari kalau tiap hari menjual yang kemarin dan membeli lagi
 const putaran = () => 2 * S.modal * (1 - S.kas / 100);
 const kenaMeterai = () => S.meterai && putaran() > Mesin.METERAI.batas;
-const sumberKira = () => [S.modal, S.posisi, S.kas, S.feeB, S.feeJ, S.meterai].join('|');
+const sumberKira = () => [S.modal, S.posisi, S.kas, S.feeB, S.feeJ, S.selipL, S.meterai].join('|');
 
 let tKira,
   KIRA = null;
@@ -1275,27 +1374,42 @@ function gambarDana() {
     jatah = pakai / S.posisi,
     // harga tertinggi yang 1 lot-nya masih muat di jatah, sudah dibulatkan ke fraksinya
     muat = jatah / Mesin.LOT / (1 + S.feeB / 100),
-    maks = Mesin.turun(muat, Mesin.fraksi(muat)),
-    calon = Riset.hari.flat(),
-    terjangkau = calon.filter(([p]) => p <= muat).length / calon.length, // kandidat di riset yang 1 lot-nya muat
-    makan = kenaMeterai() ? Mesin.METERAI.tarif / ((e / 100) * pakai) : 0,
-    w = terjangkau < 0.5 ? 'merah' : S.posisi < 2 || makan > 1 / 3 || terjangkau < 0.7 ? 'kuning' : 'hijau';
+    h = syarat('h'),
+    maks = muat >= h ? h - Mesin.fraksi(h - 1) : Mesin.turun(muat, Mesin.fraksi(muat)),
+    calon = Riset.hari.kini.flat(),
+    terjangkau = calon.filter(([p]) => p <= muat).length / calon.length, // kandidat sejak Oktober yang 1 lot-nya muat
+    makan = kenaMeterai() ? Mesin.METERAI.tarif / (Math.max(0.01, e) / 100 * pakai) : 0,
+    terbukti = catatanTerbukti(),
+    // hijau baru dipakai kalau catatan transaksi Anda sendiri sudah membuktikannya
+    w = terjangkau < 0.5 ? 'merah' : terbukti && S.posisi > 1 && makan <= 1 / 3 && terjangkau >= 0.7 ? 'hijau' : 'kuning';
   $('#pd').className = 'pita w-' + w;
   $('#pd-asal').textContent = 'Semua jatah untuk Sore kuat. Strategi lain belum diberi dana karena rugi di riset.';
   const judul = `${juta(S.modal)} untuk ${S.posisi} saham`;
   $('#pd-judul').textContent = judul;
   $('#pd-teks').textContent =
     w === 'merah'
-      ? `Jatah tiap saham hanya Rp${nf(jatah)}. Di riset, ${nf((1 - terjangkau) * 100)}% kandidatnya terlalu mahal untuk 1 lot. Kurangi jumlah sahamnya atau tambah dana.`
-      : `Tiap saham dapat jatah Rp${nf(jatah)}, dan Rp${nf(S.modal - pakai)} tetap jadi kas. ${S.posisi < 2 ? 'Satu saham berarti satu kabar buruk langsung kena ke semua dana. Lebih aman dibagi ke minimal 3.' : terjangkau < 0.7 ? `Jatah ini kecil: ${nf((1 - terjangkau) * 100)}% kandidat di riset terlalu mahal untuk 1 lot.` : makan > 1 / 3 ? `Hati-hati: bea meterai memakan ${nf(makan * 100)}% dari perkiraan hasilnya.` : 'Kalau yang lolos syarat lebih sedikit, sisanya biarkan jadi kas.'}`;
+      ? `Jatah tiap saham hanya Rp${nf(jatah)}. Sejak Oktober, ${nf((1 - terjangkau) * 100)}% kandidatnya terlalu mahal untuk 1 lot. Kurangi jumlah sahamnya atau tambah dana.`
+      : `Tiap saham dapat jatah Rp${nf(jatah)}, dan Rp${nf(S.modal - pakai)} tetap jadi kas. ${
+          S.posisi < 2
+            ? 'Satu saham berarti satu kabar buruk langsung kena ke semua dana. Lebih aman dibagi ke minimal 3.'
+            : makan > 1 / 3
+              ? `Hati-hati: bea meterai memakan ${nf(makan * 100)}% dari perkiraan hasilnya.`
+              : S.modal >= 10e6 && !terbukti
+                ? `Mulai dulu dari sebagian kecil. Keunggulannya sejak Oktober masih tipis, dan baru terlihat di ${nf(Riset.hari.kini.length)} hari bursa.`
+                : terjangkau < 0.7
+                  ? `Jatah ini kecil: ${nf((1 - terjangkau) * 100)}% kandidat sejak Oktober terlalu mahal untuk 1 lot.`
+                  : 'Kalau yang lolos syarat lebih sedikit, sisanya biarkan jadi kas.'
+        }`;
   mini(w, judul);
   $('#pd-angka').innerHTML = kotakAngka([
-    ['Harga paling mahal', maks >= 1 ? `Rp${nf(maks)}` : '–', `supaya dapat 1 lot, muat ${nf(terjangkau * 100)}% kandidat riset`],
-    ['Rata-rata hasil', kira((e / 100) * pakai - (kenaMeterai() ? Mesin.METERAI.tarif : 0)), 'per hari, kalau seperti di riset'],
-    ['Biaya sekali putar', `Rp${nf((pakai * (S.feeB + S.feeJ)) / 100)}`, `fee ${nf(S.feeB + S.feeJ, 2)}%, belum selisih harga`],
+    ['Harga paling mahal', maks >= 1 ? `Rp${nf(maks)}` : '–', `muat ${nf(terjangkau * 100)}% kandidat sejak Oktober`],
+    ['Rata-rata per saham', kira((e / 100) * jatah), `${plus(e, 2)}% setelah fee, sejak Oktober`],
+    ['Biaya sekali putar', `Rp${nf((pakai * (S.feeB + S.feeJ)) / 100)}`, `fee ${nf(S.feeB + S.feeJ, 2)}% dari semua jatah`],
     ['Bea meterai', kenaMeterai() ? 'Rp10.000' : 'tidak kena', kenaMeterai() ? `sehari, ${nf(makan * 100)}% dari perkiraan hasil` : `putaran ${rp(putaran())} sehari`]
   ]);
   gambarRisiko(pakai, jatah);
+  const { suspensi, terburuk } = Riset.terlaluTinggi;
+  $('#t-suspensi').innerHTML = `<b>Jangan melonggarkan batas naik ${ang(syarat('b'))}% sebulan.</b> Dari saham yang melewatinya, ${suspensi} dari 100 disuspensi BEI besoknya. Saat dibuka lagi bisa terkunci ARB berhari-hari, dan ruginya pernah ${-terburuk}%.`;
   gambarNaik();
   clearTimeout(tKira);
   if (KIRA?.kunci === sumberKira()) gambarKira();
@@ -1310,23 +1424,23 @@ function hitungKira() {
   const q = S.meterai && kenaMeterai() ? kosongkanMeterai() : 0;
   KIRA = {
     kunci: sumberKira(),
-    hasil: EKSEKUSI.map(x => Mesin.perkiraan(Riset.hari, S, x.o)),
-    jumlah: [1, 2, 3, 4, 5].map(n => Mesin.perkiraan(Riset.hari, { ...S, posisi: n }, { kali: 600 })),
-    hemat: q > S.kas && q <= 90 ? { kas: q, r: Mesin.perkiraan(Riset.hari, { ...S, kas: q }, EKSEKUSI[1].o) } : null
+    hasil: SKENARIO.map(x => undiHari(Riset.hari.kini, S, x)),
+    jumlah: [1, 2, 3, 4, 5].map(n => undiHari(HARI_SEMUA, { ...S, posisi: n })),
+    hemat: q > S.kas && q <= 90 ? { kas: q, r: undiHari(Riset.hari.kini, { ...S, kas: q }) } : null
   };
   if (V.view === 'dana') gambarKira();
 }
 let GK = null;
 function gambarKira() {
-  const [rapi, wajar, meleset] = KIRA.hasil,
+  const [wajar, separuh, haka] = KIRA.hasil,
     dari = x => `${nf(x / 10)} dari 10`;
-  $('#t-kira').textContent = `Hari-hari di riset diundi ulang 1.000 kali dengan pembagian dana Anda. Di eksekusi yang wajar, hasil tengahnya ${rpT(wajar.tengah)}, dan ${dari(wajar.rugi)} bulan berakhir rugi. Kalau tiap beli dan jual meleset 1 tick, hasil tengahnya menjadi ${rpT(meleset.tengah)}.`;
+  $('#t-kira').textContent = `Hari-hari sejak Oktober diundi ulang 1.000 kali dengan pembagian dana Anda. Hasil tengahnya ${rpT(wajar.tengah)}, dan ${dari(wajar.rugi)} bulan berakhir rugi. Kalau untungnya menyusut separuh, hasil tengahnya ${rpT(separuh.tengah)}, dan ${dari(separuh.rugi)} bulan rugi. ${haka.tengah <= 0 && wajar.tengah > 0 ? 'Tanpa lelang, selisih harganya memakan semua keunggulan itu.' : `Tanpa lelang, hasil tengahnya ${rpT(haka.tengah)}.`}`;
   const el = $('#g-kira'),
     W = el.clientWidth,
     T = el.clientHeight;
   if (W) {
     const sempit = W < 620,
-      L = sempit ? 0 : 128,
+      L = sempit ? 0 : 142,
       pad = 34,
       lo = Math.min(0, ...KIRA.hasil.map(r => r.p5)),
       hi = Math.max(0, ...KIRA.hasil.map(r => r.p95)),
@@ -1340,35 +1454,35 @@ function gambarKira() {
       g += `<path d="M${x(v).toFixed(1)} 0V${T - 24}" stroke="var(${nol ? '--redup' : '--garis'})"${nol ? ' stroke-width="1.5"' : ''}/><text x="${x(v).toFixed(1)}" y="${T - 6}" text-anchor="middle">${pendek(v)}</text>`;
     }
     KIRA.hasil.forEach((r, i) => {
-      const y = i * baris + (sempit ? 44 : baris / 2 + 4),
+      const y = i * baris + (sempit ? 56 : baris / 2 + 4),
+        latar = 'paint-order:stroke;stroke:var(--bg);stroke-width:5px',
         c = r.tengah >= 0 ? '--hijau' : '--merah',
         t = (v, dy, a, tebal) => `<text x="${x(v).toFixed(1)}" y="${(y + dy).toFixed(1)}" text-anchor="${a}" style="fill:var(--ink)${tebal ? ';font-weight:800;font-size:15px' : ''};paint-order:stroke;stroke:var(--bg);stroke-width:4px">${rpT(v)}</text>`;
       g += sempit
-        ? `<text x="0" y="${(y - 27).toFixed(1)}" style="fill:var(--ink);font-weight:800;font-size:15px">${EKSEKUSI[i].nama}</text><text x="${W}" y="${(y - 27).toFixed(1)}" text-anchor="end">rugi ${dari(r.rugi)}</text>`
-        : `<text x="0" y="${(y + 1).toFixed(1)}" style="fill:var(--ink);font-weight:800;font-size:16px">${EKSEKUSI[i].nama}</text><text x="0" y="${(y + 18).toFixed(1)}">rugi ${dari(r.rugi)}</text>`;
+        ? `<text x="0" y="${(y - 38).toFixed(1)}" style="fill:var(--ink);font-weight:800;font-size:15px;${latar}">${SKENARIO[i].nama}</text><text x="${W}" y="${(y - 38).toFixed(1)}" text-anchor="end" style="${latar}">rugi ${dari(r.rugi)}</text>`
+        : `<text x="0" y="${(y + 1).toFixed(1)}" style="fill:var(--ink);font-weight:800;font-size:16px">${SKENARIO[i].nama}</text><text x="0" y="${(y + 18).toFixed(1)}">rugi ${dari(r.rugi)}</text>`;
       g += `<path d="M${x(r.p5).toFixed(1)} ${y}H${x(r.p95).toFixed(1)}" stroke="var(${c})" stroke-opacity=".32" stroke-width="12" stroke-linecap="round"/><path d="M${x(r.p25).toFixed(1)} ${y}H${x(r.p75).toFixed(1)}" stroke="var(${c})" stroke-width="12" stroke-linecap="round"/><circle cx="${x(r.tengah).toFixed(1)}" cy="${y}" r="8" fill="var(--ink)" stroke="var(--bg)" stroke-width="2.5"/>${t(r.p5, 26, 'middle')}${t(r.tengah, -14, 'middle', true)}${t(r.p95, 26, 'middle')}`;
     });
     el.setAttribute('viewBox', `0 0 ${W} ${T}`);
-    el.setAttribute('aria-label', KIRA.hasil.map((r, i) => `${EKSEKUSI[i].nama}: hasil tengah ${rpT(r.tengah)}, 9 dari 10 kali di antara ${rpT(r.p5)} dan ${rpT(r.p95)}`).join('. '));
+    el.setAttribute('aria-label', KIRA.hasil.map((r, i) => `${SKENARIO[i].nama}: hasil tengah ${rpT(r.tengah)}, 9 dari 10 kali di antara ${rpT(r.p5)} dan ${rpT(r.p95)}`).join('. '));
     el.innerHTML = g;
   }
-  $('#l-eksekusi').innerHTML = EKSEKUSI.map(x => `<li><b>${x.nama}:</b> ${x.ket}.</li>`).join('');
-  $('#t-berhenti').innerHTML = `<b>Berhenti dulu kalau dana turun ke Rp${nf(S.modal * 0.9)}.</b> ${wajar.turun10 <= 20 ? `Selama aturannya masih bekerja, turun 10% dalam sebulan hanya terjadi ${nf(wajar.turun10)} dari 100 kali undian. Jadi kalau sampai terjadi, cari penyebabnya: pasarnya berubah, atau harga beli dan jual Anda terlalu jauh meleset.` : `Dengan ${S.posisi} saham, turun 10% dalam sebulan terjadi ${nf(wajar.turun10)} dari 100 kali undian. Bagi ke lebih banyak saham supaya lebih jarang.`}`;
+  $('#l-eksekusi').innerHTML = SKENARIO.map(x => `<li><b>${x.nama}:</b> ${x.ket}.</li>`).join('');
+  const jatuh = KIRA.jumlah[S.posisi - 1].turun10;
+  $('#t-berhenti').innerHTML = `<b>Berhenti dulu kalau dana turun ke Rp${nf(S.modal * 0.9)}.</b> ${jatuh <= 20 ? `Selama aturannya masih bekerja, turun 10% dalam sebulan ${jatuh < 0.5 ? 'hampir tidak pernah terjadi' : `hanya terjadi ${nf(jatuh)} dari 100 kali undian`}. Jadi kalau sampai terjadi, cari penyebabnya: pasarnya berubah lagi, atau harga beli dan jual Anda terlalu jauh meleset.` : `Dengan ${S.posisi} saham, turun 10% dalam sebulan terjadi ${nf(jatuh)} dari 100 kali undian. Bagi ke lebih banyak saham supaya lebih jarang.`}`;
   // jumlah saham
   tulisHtml(
     $('#l-jumlah'),
     KIRA.jumlah
     .map((r, i) => {
-      const n = i + 1,
-        j = (S.modal * (1 - S.kas / 100)) / n,
-        m = j / Mesin.LOT / (1 + S.feeB / 100);
-      return `<tr${n === S.posisi ? ' class="ini"' : ''}><td><button type="button" data-posisi="${n}" aria-pressed="${n === S.posisi}">${n} saham</button></td><td>Rp${nf(j)}</td><td>Rp${nf(Mesin.turun(m, Mesin.fraksi(m)))}</td><td>${nf(r.rugi)}%</td><td>−${nf(r.dd95)}%</td></tr>`;
+      const n = i + 1;
+      return `<tr${n === S.posisi ? ' class="ini"' : ''}><td><button type="button" data-posisi="${n}" aria-pressed="${n === S.posisi}">${n} saham</button></td><td>Rp${nf((S.modal * (1 - S.kas / 100)) / n)}</td><td>${nf(r.rugi)}%</td><td>${r.turun10 > 0 && r.turun10 < 1 ? '&lt;1' : nf(r.turun10)}%</td><td>−${nf(r.dd95)}%</td></tr>`;
     })
     .join('')
   );
-  const a = KIRA.jumlah[S.posisi - 1],
-    z = KIRA.jumlah[4];
-  $('#t-jumlah').textContent = S.posisi < 5 && a.rugi - z.rugi >= 3 ? `Makin banyak saham, makin kecil pengaruh satu kejutan buruk. Dari ${S.posisi} menjadi 5 saham, peluang rugi sebulan turun dari ${nf(a.rugi)}% menjadi ${nf(z.rugi)}%. Gantinya, jatah per saham mengecil dan order yang harus dipasang lebih banyak.` : 'Makin banyak saham, makin kecil pengaruh satu kejutan buruk. Gantinya, jatah per saham mengecil dan order yang harus dipasang lebih banyak.';
+  const satu = KIRA.jumlah[0],
+    ini = KIRA.jumlah[S.posisi - 1];
+  $('#t-jumlah').textContent = `Makin banyak saham, makin kecil pengaruh satu kejutan buruk. Kejutan seperti itu jarang, jadi tabel ini memakai semua hari sejak Desember 2024. ${S.posisi > 1 ? `Dibagi ke ${S.posisi} saham, peluang dana turun 10% dalam sebulan ${nf(ini.turun10)}%. Kalau hanya 1 saham, ${nf(satu.turun10)}%.` : `Dengan 1 saham, peluang dana turun 10% dalam sebulan ${nf(satu.turun10)}%. Dibagi ke 3 saham, tinggal ${nf(KIRA.jumlah[2].turun10)}%.`}`;
   // meterai: disarankan membatasi pemakaian hanya kalau hasilnya tidak jauh berkurang
   const h = KIRA.hemat,
     m = $('#meterai');
@@ -1384,7 +1498,7 @@ function gambarBagi() {
     const m = (i, k, nama, mode, ph) => `<label>${nama}<input type="text" data-b="${i}" data-bk="${k}" inputmode="${mode}" placeholder="${ph}"${k === 'kode' ? ' class="huruf-besar" maxlength="8" autocapitalize="characters" spellcheck="false"' : ''}></label>`;
     el.innerHTML = Array.from({ length: S.posisi }, (_, i) => {
       const c = CONTOH_BAGI[i];
-      return `<li><b class="no">${i + 1}</b>${m(i, 'kode', 'Kode', 'text', c.kode)}${m(i, 'kemarin', 'Penutupan kemarin', 'numeric', nf(c.kemarin))}${m(i, 'harga', 'Harga sekarang', 'numeric', nf(c.harga))}${m(i, 'rentang', 'Rentang harian, %', 'decimal', ang(c.rentang))}<div class="dapat" aria-live="polite"></div></li>`;
+      return `<li><b class="no">${i + 1}</b>${m(i, 'kode', 'Kode', 'text', c.kode)}${m(i, 'kemarin', 'Penutupan kemarin', 'numeric', nf(c.kemarin))}${m(i, 'harga', 'Harga sekarang', 'numeric', nf(c.harga))}${m(i, 'tinggi', 'Tertinggi hari ini', 'numeric', nf(c.tinggi))}<div class="dapat" aria-live="polite"></div></li>`;
     }).join('');
   }
   [...el.children].forEach((li, i) => {
@@ -1393,25 +1507,25 @@ function gambarBagi() {
     for (const e of li.querySelectorAll('input')) {
       if (document.activeElement === e) continue;
       const v = isi[e.dataset.bk];
-      e.value = e.dataset.bk === 'kode' ? v : v ? (e.dataset.bk === 'rentang' ? ang(v) : nf(v)) : '';
+      e.value = e.dataset.bk === 'kode' ? v : v ? nf(v) : '';
     }
     const [w, t, k] = b.nilai || ['', '', ''];
     tulisHtml(
       li.querySelector('.dapat'),
       b.nilai
-      ? `<span class="tanda w-${w}">${t}</span><b>${b.lot ? `${nf(b.lot)} lot, Rp${nf(b.rupiah)}` : 'Tidak diberi dana'}</b><small>${k}</small>${b.lot && !H.contoh ? `<button type="button" data-tiket="${i}">Buat tiket</button>` : ''}`
-      : '<small>Isi penutupan kemarin dan harga sekarang.</small>'
+      ? `<span class="tanda w-${w}">${t}</span><b>${b.lot ? `${nf(b.lot)} lot, limit ${nf(b.batas)}` : 'Tidak diberi dana'}</b><small>${k}${b.lot ? ` Paling banyak Rp${nf(b.rupiah)}.` : ''}</small>${b.lot && !H.contoh ? `<button type="button" data-tiket="${i}">Buat tiket</button>` : ''}`
+      : '<small>Isi penutupan kemarin, harga sekarang, dan harga tertinggi hari ini.</small>'
     );
   });
   const { D } = H,
     kurang = S.posisi - H.dapat;
-  $('#t-bagi').textContent = `${H.contoh ? 'Angka abu-abu ini contoh. Ketik saham Anda untuk menggantinya. ' : ''}Terpakai Rp${nf(D.pakai)}, kas Rp${nf(D.sisa)}.${!H.contoh && kurang > 0 && H.dapat ? ` Jatah untuk ${kurang} saham lagi belum terpakai. Kalau tidak ada yang lolos, biarkan jadi kas.` : ''}`;
+  $('#t-bagi').textContent = `${H.contoh ? 'Angka abu-abu ini contoh. Ketik saham Anda untuk menggantinya. ' : ''}Terpakai paling banyak Rp${nf(D.pakai)}, kas Rp${nf(D.sisa)}.${!H.contoh && kurang > 0 && H.dapat ? ` Jatah untuk ${kurang} saham lagi belum terpakai. Kalau tidak ada yang lolos, biarkan jadi kas.` : ''}`;
   $('#kosongkan').hidden = H.contoh;
   // gambar pembagian di pita
   const jatah = D.jatah,
     isi = H.contoh ? Array.from({ length: S.posisi }, (_, i) => [`Saham ${i + 1}`, jatah]) : H.B.map((b, i) => [b.kode || `Saham ${i + 1}`, b.lot ? b.rupiah : 0, b.lot ? `${nf(b.lot)} lot` : 'belum ada']),
     kas = H.contoh ? S.modal - D.boleh : D.sisa;
-  $('#g-bagi').innerHTML = [...isi, ['Kas', kas], ['Scalping cepat', 0, 'tidak lolos uji']]
+  $('#g-bagi').innerHTML = [...isi, ['Kas', kas], ['Scalping cepat', 0, 'rugi di riset']]
     .map(([n, v, k]) => `<li style="--isi:${((v / S.modal) * 100).toFixed(1)}%"><span>${aman(n)}</span><b>Rp${nf(v)}</b><small>${k || nf((v / S.modal) * 100) + '%'}</small></li>`)
     .join('');
 }
@@ -1428,7 +1542,8 @@ function gambarRisiko(pakai, jatah) {
     .join('');
 }
 // kapan dana boleh ditambah: memakai catatan transaksi sendiri
-const CUKUP = 200; // transaksi yang dibutuhkan supaya hasil seperti di riset terbukti bukan kebetulan (peluang 5%)
+const CUKUP = 200; // paling sedikit sebanyak ini, dan hasilnya juga harus meyakinkan (peluang kebetulan di bawah 5%)
+const catatanTerbukti = (c = nilaiCatatan()) => c.n >= CUKUP && c.t >= 1.645;
 function nilaiCatatan() {
   const T = JURNAL.tutup,
     n = T.length,
@@ -1440,13 +1555,13 @@ function nilaiCatatan() {
 const danaTurun = c => c.n > 0 && c.total <= -0.1 * S.modal;
 function gambarNaik() {
   const c = nilaiCatatan(),
-    hari = Math.round(CUKUP / S.posisi / 20);
+    bulan = Math.max(1, Math.round(CUKUP / rataDibeli(S.posisi) / 20));
   $('#g-naik').style.width = Math.min(100, (c.n / CUKUP) * 100).toFixed(1) + '%';
   $('#t-naik').innerHTML = danaTurun(c)
     ? `<b>Catatan Anda turun ${rp(-c.total)}, sudah lewat 10% dari dana.</b> Jangan ditambah. Berhenti dulu dan periksa penyebabnya.`
     : c.n === 0
-      ? `Belum ada transaksi yang tercatat. Catat tiap beli dan jual di Tiket order. Dengan ${S.posisi} saham sehari, ${CUKUP} transaksi tercapai dalam sekitar ${hari} bulan.`
-      : c.n >= CUKUP && c.t >= 1.645
+      ? `Belum ada transaksi yang tercatat. Catat tiap beli dan jual di Tiket order. Kandidatnya tidak muncul tiap hari, jadi ${CUKUP} transaksi baru tercapai dalam sekitar ${bulan} bulan.`
+      : catatanTerbukti(c)
         ? `<b>${nf(c.n)} transaksi, rata-rata ${plus(c.rata, 2)}%.</b> Hasil sebagus ini kecil kemungkinannya kebetulan. Dana boleh dinaikkan, paling banyak dua kali lipat, lalu dinilai lagi.`
         : `<b>${nf(c.n)} dari ${CUKUP} transaksi, rata-rata ${plus(c.rata, 2)}%, total ${rpT(c.total)}.</b> ${c.n >= CUKUP ? 'Jumlahnya cukup, tetapi hasilnya belum meyakinkan. Tetap di dana sekarang.' : 'Belum cukup untuk dinilai. Tetap di dana sekarang.'}`;
 }
@@ -1491,12 +1606,13 @@ function hitungTiket() {
     im = Mesin.impas(p - Mesin.slipBeli(S) * f, f, S);
   if (polos()) {
     // lot dari Atur dana dipakai kalau tiketnya dibuat dari sana
-    const satu = p * Mesin.LOT * (1 + fb),
+    const batas = batasBeli(t),
+      satu = batas * Mesin.LOT * (1 + fb),
       jatah = (S.modal * Mesin.porsiDari(S)) / 100,
       lot = t.lot || Math.floor(jatah / satu + 1e-9);
-    return Object.assign(o, { ada: true, f, atas, bawah, im, lot, rentang: t.rentang || rentangData(t.kode), nilai: satu * lot, impas: p + im.tick * f, jatah });
+    return Object.assign(o, { ada: true, f, atas, bawah, im, lot, batas, nilai: satu * lot, jatah });
   }
-  const rugi = p * (1 + fb) - Math.max(sl - S.selip * f, 0) * (1 - fj),
+  const rugi = p * (1 + fb) - Math.max(sl - Mesin.slipJual(S) * f, 0) * (1 - fj),
     untung = tp * (1 - fj) - p * (1 + fb),
     lot = Math.max(0, Math.floor(Math.min((S.modal * S.risiko) / 100 / rugi, (S.modal * S.porsi) / 100 / (p * (1 + fb))) / Mesin.LOT + 1e-9)),
     q = lot * Mesin.LOT;
@@ -1514,23 +1630,38 @@ function hariIni() {
   const henti = S.rugiHari > 0 && total <= -batas ? `Rugi hari ini sudah ${rp(-total)}, sedangkan batas Anda ${rp(batas)}.` : S.rentet > 0 && rentet >= S.rentet ? `Sudah rugi ${rentet} kali berturut-turut.` : h.length >= S.maksHari ? `Sudah ${h.length} transaksi, sesuai batas harian Anda.` : '';
   return { h, total, meterai, rentet, batas, henti };
 }
-// jadwal Sore kuat: beli mulai 10 menit sebelum jam beli sampai sesi 2 berakhir, jual di pra-pembukaan besok
-const JUAL_PAGI = 'Besok pukul 08.45 sampai 08.55 pasang jual di pra-pembukaan.';
+// Kapan saham yang dibeli di tanggal d dijual: pra-pembukaan hari bursa berikutnya, melompati akhir pekan dan libur
+const hariJual = d => {
+  const b = Mesin.bursaBerikut(d);
+  return { ...b, nama: `${HARIAN[b.w]} ${tgl(b.tgl)}` };
+};
+const rencanaJual = d => {
+  const j = hariJual(d);
+  return `Jualnya ${j.nama} pukul ${LELANG.jual}, di pra-pembukaan.${j.jeda > 1 ? ` Bursa libur di antaranya, jadi sahamnya dibawa ${j.jeda} malam.` : ''}`;
+};
 function putusanSore(o) {
   const { w } = o,
     c = nilaiCatatan();
   if (danaTurun(c)) return ['merah', 'Berhenti dulu', `Catatan Anda turun ${rp(-c.total)}, sudah lewat 10% dari dana. Periksa dulu penyebabnya sebelum membeli lagi.`];
-  if (!o.ada && o.papan === 'utama') return ['kuning', 'Isi harga dulu', 'Isi penutupan kemarin, harga offer sekarang, dan rentang hariannya. Fraksi, ARA, dan kenaikannya mengikuti penutupan kemarin.'];
+  if (!o.ada && o.papan === 'utama') return ['kuning', 'Isi harga dulu', 'Isi penutupan kemarin, harga sekarang, dan harga tertinggi hari ini. Pakai saham yang keluar dari Screener Anda.'];
   const [warna, tanda, ket] = syaratSore(o);
-  if (warna === 'merah') return ['merah', { 'Tidak bisa': 'Jangan: papannya tidak cocok', 'Cek harganya': 'Cek harganya dulu', 'Sudah ARA': 'Jangan: sudah di ARA', 'Tick mahal': 'Jangan: tick-nya terlalu mahal' }[tanda] || `Jangan: ${tanda.toLowerCase()}`, ket];
-  if (!o.lot) return ['merah', 'Jatahnya tidak cukup untuk 1 lot', `1 lot butuh Rp${nf(o.harga * Mesin.LOT)}, sedangkan jatah tiap saham Rp${nf(o.jatah)}. Cari harga yang lebih rendah, atau ubah pembagiannya di Atur dana.`];
+  if (warna === 'merah')
+    return [
+      'merah',
+      { 'Tidak bisa': 'Jangan: papannya tidak cocok', 'Cek harganya': 'Cek harganya dulu', 'Sudah ARA': 'Jangan: sudah di ARA', 'Tick mahal': 'Jangan: tick-nya terlalu mahal', 'Harga tinggi': 'Jangan: harganya terlalu tinggi', 'Menempel di puncak': 'Belum: masih menempel di puncak' }[tanda] || `Jangan: ${tanda.toLowerCase()}`,
+      ket
+    ];
+  if (!o.lot) return ['merah', 'Jatahnya tidak cukup untuk 1 lot', `1 lot butuh Rp${nf(o.batas * Mesin.LOT)}, sedangkan jatah tiap saham Rp${nf(o.jatah)}. Cari harga yang lebih rendah, atau ubah pembagiannya di Atur dana.`];
+  if (warna === 'kuning') return ['kuning', 'Isi harga tertingginya', ket];
   const bursa = Mesin.adaBursa(w.d, w.w),
-    akhir = Mesin.sesiHari(w.w)[1][1],
-    rencana = `${nf(o.lot)} lot di ${nf(o.harga)}`;
-  if (!bursa) return ['kuning', 'Bursa tutup hari ini', `${ket} Rencananya ${rencana}.`];
-  if (w.m < S.jamSore - 10) return ['kuning', 'Belum jamnya', `${ket} Belinya sekitar pukul ${jam(S.jamSore)}, dan sekarang baru pukul ${jam(w.m)} WIB. Cek lagi harganya nanti, karena kenaikannya bisa hilang. Rencananya ${rencana}.`];
-  if (w.m >= akhir) return ['kuning', 'Sudah lewat jam belinya', `${ket} Sesi 2 sudah selesai. Tunggu kandidat hari bursa berikutnya.`];
-  return [warna, `Beli ${rencana}`, `${ket} ${JUAL_PAGI} Di riset, ${100 - Riset.strategi.sore.uji.menang} dari 100 transaksi seperti ini tetap rugi.`];
+    rencana = `${nf(o.lot)}\u00a0lot, limit\u00a0${nf(o.batas)}`,
+    [buka, tutup] = LELANG.beli;
+  if (!bursa) return ['kuning', 'Bursa tutup hari ini', `${ket} Hitung lagi ${hariJual(w.d).nama} sekitar pukul 15.40 dengan harga hari itu. Dengan harga ini, rencananya ${rencana}.`];
+  if (w.m < buka - 20) return ['kuning', 'Belum jamnya', `${ket} Cek lagi sekitar pukul 15.40, karena kenaikannya bisa hilang. Rencananya ${rencana}.`];
+  if (w.m >= tutup) return ['kuning', 'Sudah lewat jam belinya', `Mulai 15.56 order tidak bisa diubah atau dibatalkan. Kalau order Anda dapat, catat harga belinya di bawah. ${rencanaJual(w.d)}`];
+  const rugi = `Sejak Oktober, ${100 - Riset.strategi.sore.kini.menang} dari 100 transaksi seperti ini rugi.`;
+  if (w.m < buka) return ['kuning', `Siapkan ${rencana}`, `${ket} Pasang pukul 15.50 sampai 15.55, saat pra-penutupan. ${rencanaJual(w.d)} ${rugi}`];
+  return [catatanTerbukti(c) ? 'hijau' : 'kuning', `Pasang beli ${rencana}`, `${ket} Pasang sebelum 15.56. ${rencanaJual(w.d)} ${rugi}`];
 }
 function putusanTiket(o, H, [terbukti, hasilUji]) {
   if (polos()) return putusanSore(o);
@@ -1552,9 +1683,9 @@ function putusanTiket(o, H, [terbukti, hasilUji]) {
     isi = `Pasang jual di ${nf(o.tp)} begitu barangnya dapat. Keluar tanpa menawar kalau menyentuh ${nf(o.sl)}. Tahan ${sampai}.`;
   if (!boleh) return ['kuning', bursa ? 'Di luar jam beli Anda' : 'Bursa tutup hari ini', `${bursa ? `Sekarang pukul ${jam(w.m)} WIB.` : 'Tidak ada perdagangan hari ini.'} Jam beli Anda: ${gaya() === 'inap' ? `mulai pukul ${jam(S.jamSore)}` : teksJendela()}. Rencananya: ${nf(o.lot)} lot di ${nf(o.harga)}.`];
   // satu saham yang untung belum cukup kalau strateginya rugi di ratusan saham lain
-  const u = Riset.strategi[S.strategi].uji.bersih,
+  const u = Riset.strategi[S.strategi].kini.bersih,
     yakin = terbukti && u > 0;
-  return [yakin ? 'hijau' : 'kuning', `${S.caraBeli === 'antre' ? 'Antre' : 'Beli'} ${nf(o.lot)} lot di ${nf(o.harga)}`, `${yakin ? '' : 'Hati-hati. '}${hasilUji} ${u < 0 ? `Di riset, strategi ini rugi rata-rata ${nf(-u, 2)}% per transaksi. ` : ''}${isi}`];
+  return [yakin ? 'hijau' : 'kuning', `${S.caraBeli === 'antre' ? 'Antre' : 'Beli'} ${nf(o.lot)} lot di ${nf(o.harga)}`, `${yakin ? '' : 'Hati-hati. '}${hasilUji} ${u < 0 ? `Sejak Oktober, strategi ini rugi rata-rata ${nf(-u, 2)}% per transaksi. ` : ''}${isi}`];
 }
 function gambarTiket() {
   const o = hitungTiket(),
@@ -1576,21 +1707,22 @@ function gambarTiket() {
   tulis('#t-kemarin', o.kemarin ? nf(o.kemarin) : '');
   tulis('#t-harga', o.harga ? nf(o.harga) : '');
   tulis('#t-papan', o.papan);
-  tulis('#t-rentang', !o.contoh && o.rentang > 0 ? ang(Math.round(o.rentang * 10) / 10) : '');
+  tulis('#t-tinggi', o.tinggi ? nf(o.tinggi) : '');
   $('#t-kode').placeholder = ps && o.contoh ? o.kode : 'BBCA';
-  $('#w-rentang').hidden = !ps;
+  $('#w-tinggi').hidden = !ps;
   $('#w-cara').hidden = ps;
   $('#tiket-cepat').hidden = ps;
   $('#tiket-sore').hidden = !ps;
-  $('#lb-harga').textContent = S.caraBeli === 'antre' ? 'Harga bid sekarang' : 'Harga offer sekarang';
+  $('#lb-harga').textContent = ps ? 'Harga sekarang' : S.caraBeli === 'antre' ? 'Harga bid sekarang' : 'Harga offer sekarang';
   if (o.ada) {
     const tk = p => `${plus(Math.round((p - o.harga) / o.f))} tick`,
       baris = [
         [o.atas, 'ARA', `${plus((o.atas / o.kemarin - 1) * 100, 1)}%`, 'batas'],
         ...(ps
           ? [
-              [o.impas, 'Impas besok', `${tk(o.impas)}, sudah dengan fee`, 'inti'],
-              [o.harga, 'Beli', `${nf(o.lot)} lot, ${plus((o.harga / o.kemarin - 1) * 100, 1)}%`, 'inti'],
+              ...(o.tinggi > o.harga ? [[o.tinggi, 'Tertinggi', 'hari ini', '']] : []),
+              ...(o.batas > o.harga ? [[o.batas, 'Limit beli', `${nf(o.lot)} lot, ${tk(o.batas)}`, 'inti']] : []),
+              [o.harga, 'Sekarang', `${plus((o.harga / o.kemarin - 1) * 100, 1)}%${o.batas > o.harga ? '' : ', limit beli'}`, 'inti'],
               [o.kemarin, 'Kemarin', 'penutupan', '']
             ]
           : [
@@ -1607,13 +1739,13 @@ function gambarTiket() {
     ? ''
     : ps
       ? kotakAngka([
-          ['Nilai beli', `Rp${nf(o.nilai)}`, `${nf((o.nilai / S.modal) * 100)}% dari dana`],
-          ['Naik hari ini', plus((o.harga / o.kemarin - 1) * 100, 1) + '%', `syarat ${ang(syarat('k'))}% sampai ${ang(syarat('n'))}%`],
+          ['Nilai beli', `Rp${nf(o.nilai)}`, `paling banyak, ${nf((o.nilai / S.modal) * 100)}% dari dana`],
+          ['Impas besok', `naik ${o.im.tick} tick`, 'dari harga beli, karena fee'],
           // angka riset hanya berlaku untuk saham yang memenuhi syaratnya
           ...(w === 'merah'
             ? []
             : [
-                ['Rata-rata hasil', kira((rataRiset() / 100) * o.nilai), `${plus(rataRiset(), 2)}% per transaksi di riset`],
+                ['Rata-rata hasil', kira((rataRiset() / 100) * o.nilai), `${plus(rataRiset(), 2)}% sejak Oktober`],
                 ['Hari yang buruk', kira(kuantilRiset(0.05) * o.nilai), '1 dari 20 transaksi']
               ]),
           ['1 tick', `Rp${o.f}`, `${nf((o.f / o.harga) * 100, 2)}% dari harga`, 'lebar-saja']
@@ -1646,16 +1778,16 @@ function gambarTiket() {
 const hasilJual = (p, jual) => p.lot * Mesin.LOT * (jual * (1 - S.feeJ / 100) - p.beli * (1 + S.feeB / 100));
 function gambarJurnal(o) {
   const mati = !o.ada || !o.lot || o.contoh || syaratSore(o)[0] === 'merah' ? ' disabled' : '';
-  tulisHtml($('#g-beli'), `<button type="button" class="utama" data-a="sudahBeli"${mati}>Sudah saya beli${mati ? '' : ` ${nf(o.lot)} lot di ${nf(o.harga)}`}</button>`);
+  tulisHtml($('#g-beli'), `<input type="text" inputmode="numeric" id="t-beli" placeholder="Harga beli" aria-label="Harga beli Anda"${mati}><button type="button" class="utama" data-a="sudahBeli"${mati}>Simpan pembelian${mati ? '' : ` ${nf(o.lot)} lot`}</button>`);
   const el = $('#l-buka'),
     kunci = JURNAL.buka.map(p => p.id).join();
   if (el.dataset.kunci !== kunci) {
     el.dataset.kunci = kunci;
-    el.innerHTML = JURNAL.buka.map(p => `<li><span><b>${aman(p.kode || 'Tanpa kode')}</b><small>${nf(p.lot)} lot di ${nf(p.beli)}, dibeli ${tgl(p.tgl)}</small></span><input type="text" inputmode="numeric" data-jual="${aman(p.id)}" placeholder="Harga jual" aria-label="Harga jual ${aman(p.kode)}"><button type="button" class="utama" data-terjual="${aman(p.id)}">Simpan</button><button type="button" class="hapus" data-buang="${aman(p.id)}" aria-label="Hapus posisi ${aman(p.kode)}">×</button></li>`).join('');
+    el.innerHTML = JURNAL.buka.map(p => `<li><span><b>${aman(p.kode || 'Tanpa kode')}</b><small>${nf(p.lot)} lot di ${nf(p.beli)}. Dibeli ${tgl(p.tgl)}, jual ${hariJual(p.tgl).nama}</small></span><input type="text" inputmode="numeric" data-jual="${aman(p.id)}" placeholder="Harga jual" aria-label="Harga jual ${aman(p.kode)}"><button type="button" class="utama" data-terjual="${aman(p.id)}">Simpan</button><button type="button" class="hapus" data-buang="${aman(p.id)}" aria-label="Hapus posisi ${aman(p.kode)}">×</button></li>`).join('');
   }
-  $('#t-buka').textContent = JURNAL.buka.length ? 'Begitu terjual, isi harganya. Hasilnya dihitung setelah fee.' : 'Belum ada posisi. Setelah order beli Anda kena, catat di sini supaya besok pagi tidak lupa dijual.';
+  $('#t-buka').textContent = JURNAL.buka.length ? 'Begitu terjual, isi harganya. Hasilnya dihitung setelah fee.' : 'Setelah pukul 16.00, isi harga beli dari aplikasi sekuritas Anda. Posisinya lalu muncul di sini, supaya besok pagi tidak lupa dijual.';
   const c = nilaiCatatan();
-  $('#t-jurnal').innerHTML = c.n ? `<b>${nf(c.n)} transaksi, total ${rpT(c.total)}.</b> Rata-rata ${plus(c.rata, 2)}% per transaksi, menang ${nf(c.menang)}%. Di riset rata-ratanya ${plus(rataRiset(), 2)}%. Belum termasuk bea meterai.` : 'Hasil jual yang Anda simpan terkumpul di sini, dan dipakai Atur dana untuk menilai kapan dana boleh ditambah.';
+  $('#t-jurnal').innerHTML = c.n ? `<b>${nf(c.n)} transaksi, total ${rpT(c.total)}.</b> Rata-rata ${plus(c.rata, 2)}% per transaksi, menang ${nf(c.menang)}%. Sejak Oktober, rata-rata di riset ${plus(rataRiset(), 2)}%. Belum termasuk bea meterai.` : 'Hasil jual yang Anda simpan terkumpul di sini, dan dipakai Atur dana untuk menilai kapan dana boleh ditambah.';
   $('#l-tutup').innerHTML = [...JURNAL.tutup].reverse().slice(0, V.tampil)
     .map(x => `<li><span class="redup">${tgl(x.tglJual)}</span><span>${aman(x.kode || 'Tanpa kode')}<small>${nf(x.beli)} ke ${nf(x.jual)}, ${nf(x.lot)} lot</small></span><b class="${warna(x.rp)}">${rpT(x.rp)}</b><button type="button" class="hapus" data-hapusjurnal="${aman(x.id)}" aria-label="Hapus catatan ${aman(x.kode)} ${tgl(x.tglJual)}">×</button></li>`)
     .join('');
@@ -1775,6 +1907,7 @@ function ubah(k, v, tulisUlang = true) {
   }
   hitungNanti();
 }
+const tiketKosong = () => ({ kode: '', kemarin: 0, harga: 0, tinggi: 0, papan: 'utama', lot: 0 });
 const AKSI = {
   impor() {
     galat('');
@@ -1824,13 +1957,21 @@ const AKSI = {
     hitungNanti();
   },
   sudahBeli() {
-    const o = hitungTiket();
-    JURNAL.buka.push({ id: 'p' + Date.now().toString(36), kode: o.kode, lot: o.lot, beli: o.harga, tgl: kini().d });
+    const o = hitungTiket(),
+      e = $('#t-beli'),
+      beli = Mesin.angka(e.value);
+    if (!(beli > 0)) {
+      e.focus();
+      return roti('Isi harga belinya dulu.');
+    }
+    if (beli > o.atas || beli < o.bawah) return roti(`Harga beli ${nf(beli)} di luar batas hari ini, ${nf(o.bawah)} sampai ${nf(o.atas)}. Cek lagi angkanya.`);
+    JURNAL.buka.push({ id: 'p' + Date.now().toString(36), kode: o.kode, lot: o.lot, beli, tgl: kini().d });
     simpanJurnal();
-    V.tiket = { kode: '', kemarin: 0, harga: 0, papan: 'utama', rentang: 0, lot: 0 };
+    V.tiket = tiketKosong();
+    e.value = '';
     gambarTiket();
     simpan();
-    roti(`${o.kode || 'Posisi'} tercatat. Jual di pra-pembukaan hari bursa berikutnya.`);
+    roti(`${o.kode || 'Posisi'} tercatat. Jual ${hariJual(kini().d).nama} pukul ${LELANG.jual}.`);
   },
   lagiJurnal() {
     V.tampil += 25;
@@ -1904,7 +2045,7 @@ document.addEventListener('click', e => {
       gambarIsian();
       hitungNanti();
     }
-    V.tiket = { kode: b.kode, kemarin: b.kemarin, harga: b.harga, papan: 'utama', rentang: b.rentang || 0, lot: b.lot };
+    V.tiket = { kode: b.kode, kemarin: b.kemarin, harga: b.harga, tinggi: b.tinggi || 0, papan: 'utama', lot: b.lot };
     location.hash = '#tiket';
   } else if (s.terjual) terjual(s.terjual);
   else if (s.buang) {
@@ -1997,11 +2138,11 @@ $('#f-papan').addEventListener('change', e => {
 $('#tiket').addEventListener('submit', e => e.preventDefault());
 $('#tiket').addEventListener('input', e => {
   const t = tiket(),
-    isi = t.contoh ? { kode: '', kemarin: 0, harga: 0, papan: 'utama', rentang: 0 } : { ...t }, // harga contoh tidak ikut terbawa
+    isi = t.contoh ? tiketKosong() : { ...t }, // harga contoh tidak ikut terbawa
     v = e.target.value;
   if (e.target.id === 't-kode') isi.kode = v.toUpperCase().replace(/[^A-Z0-9-]/g, '');
   if (e.target.id === 't-papan') isi.papan = v;
-  for (const k of ['kemarin', 'harga', 'rentang']) if (e.target.id === 't-' + k) isi[k] = Math.max(0, Mesin.angka(v) || 0);
+  for (const k of ['kemarin', 'harga', 'tinggi']) if (e.target.id === 't-' + k) isi[k] = Math.max(0, Mesin.angka(v) || 0);
   isi.lot = 0; // isian berubah, jadi lotnya dihitung ulang
   V.tiket = isi;
   gambarTiket();
@@ -2009,9 +2150,12 @@ $('#tiket').addEventListener('input', e => {
 });
 $('#tiket').addEventListener('change', () => gambarTiket());
 // harga sering diganti, jadi sekali ketuk langsung siap ditimpa
-for (const s of ['#t-kemarin', '#t-harga', '#t-rentang', '#d-dana']) $(s).addEventListener('focus', e => e.target.select());
+for (const s of ['#t-kemarin', '#t-harga', '#t-tinggi', '#d-dana']) $(s).addEventListener('focus', e => e.target.select());
 $('#l-buka').addEventListener('keydown', e => {
   if (e.key === 'Enter' && e.target.dataset.jual) terjual(e.target.dataset.jual);
+});
+$('#g-beli').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.id === 't-beli') AKSI.sudahBeli();
 });
 // atur dana
 $('#dana').addEventListener('submit', e => e.preventDefault());
@@ -2099,9 +2243,9 @@ function mulai(titip) {
   if (titip && titip.S) pulihkan(titip);
   for (const x of DATA) if (V.papan[x.id] && V.papan[x.id] !== 'utama') Mesin.aturPapan(x.d, V.papan[x.id]);
   if (!DATA.some(x => x.id === V.data)) V.data = 'c1';
-  const opsi = q => `<label class="opsi"><input type="radio" name="strategi" id="st-${q.id}" value="${q.id}"><span><b>${q.nama}</b><small>Riset ${plus(Riset.strategi[q.id].uji.bersih, 2)}% per transaksi</small></span><output id="os-${q.id}"></output></label>`,
+  const opsi = q => `<label class="opsi"><input type="radio" name="strategi" id="st-${q.id}" value="${q.id}"><span><b>${q.nama}</b><small>Sejak Oktober ${plus(Riset.strategi[q.id].kini.bersih, 2)}%</small></span><output id="os-${q.id}"></output></label>`,
     grup = (judul, saring) => `<h4>${judul}</h4>` + Mesin.STRATEGI.filter(saring).map(opsi).join('');
-  $('#l-strategi').innerHTML = grup('Lolos riset', q => q.polos) + grup('Scalping cepat, tidak lolos', q => !q.gaya) + grup('Ditahan lebih lama, tidak lolos', q => q.gaya && !q.polos);
+  $('#l-strategi').innerHTML = grup('Masih untung di riset', q => q.polos) + grup('Scalping cepat, rugi di riset', q => !q.gaya) + grup('Ditahan lebih lama, rugi di riset', q => q.gaya && !q.polos);
   const buka = V.grup || (innerWidth >= 960 ? ['data', 'masuk', 'keluar'] : []);
   for (const g of $$('#setelan details')) g.open = buka.includes(g.dataset.g);
   gambarDaftar();
@@ -2120,6 +2264,7 @@ function mulai(titip) {
   sorotan($('#g-hari'), () => GH);
   sorotan($('#g-ruang'), () => GR);
   sorotan($('#g-gergaji'), () => GB);
+  sorotan($('#g-ritme'), () => GT);
   let lebar = innerWidth;
   const ro = new ResizeObserver(() => {
     if (!U) return;
@@ -2131,6 +2276,7 @@ function mulai(titip) {
     } else if (V.view === 'dana') {
       if (KIRA) gambarKira();
     } else if (V.view === 'uji') {
+      gambarRitme();
       gambarModal();
       gambarHari();
       if (berubah) {
@@ -2139,7 +2285,7 @@ function mulai(titip) {
       }
     }
   });
-  for (const g of ['#g-hari', '#g-modal', '#g-ruang', '#g-gergaji', '#g-kira']) ro.observe($(g));
+  for (const g of ['#g-hari', '#g-modal', '#g-ruang', '#g-gergaji', '#g-kira', '#g-ritme']) ro.observe($(g));
   addEventListener('storage', e => {
     // catatan diubah di tab lain: pakai yang terbaru supaya tidak saling menimpa
     if (e.key === KUNCI + '-jurnal') {

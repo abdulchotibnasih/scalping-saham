@@ -6,6 +6,7 @@ kecil kemungkinan keduanya salah di tempat yang sama.
 
 Jalankan: node uji/ekspor.js && python3 uji/pembanding.py
 """
+import calendar
 import datetime as dt
 import json
 import math
@@ -56,8 +57,9 @@ def limit(ref, tgl, papan):
 
 
 class Hari:
-    def __init__(self, tgl, idx, kemarin, D):
+    def __init__(self, tgl, idx, kemarin, tutup, D):
         B = D["bar"]
+        self.tutup = tutup  # harga lelang pra-penutupan
         self.tgl, self.idx, self.jumat = tgl, idx, dt.date.fromisoformat(tgl).weekday() == 4
         hi, lo = max(B[i][3] for i in idx), min(B[i][4] for i in idx)
         self.ref = kemarin if kemarin is not None else B[idx[0]][2]
@@ -77,12 +79,12 @@ class Hari:
 
 
 def susun(D):
-    hari, kemarin, per = [], D["ref0"], {}
+    hari, kemarin, per, lelang = [], D["ref0"], {}, dict(D["lelang"])
     for i, b in enumerate(D["bar"]):
         per.setdefault(b[0], []).append(i)
     for tgl, idx in per.items():
-        hari.append(Hari(tgl, idx, kemarin, D))
-        kemarin = D["bar"][idx[-1]][5]
+        hari.append(Hari(tgl, idx, kemarin, lelang[tgl], D))
+        kemarin = lelang[tgl]
     return hari
 
 
@@ -101,18 +103,32 @@ def saring(D, hari, s, ya):
 
 
 def sinyal_sore(D, hari, par):
-    """Sore kuat: naik k% sampai n%, rentang 14 hari sebelumnya minimal r%, 1 tick paling besar t% harga, hanya sesi 2"""
-    B, ya, lebar = D["bar"], set(), []
+    """Sore kuat, dinilai sekali sehari di bar terakhir sesi 2.
+
+    Naik k% sampai n% dari penutupan kemarin, naik minimal m% dari penutupan seminggu lalu, naik paling banyak b%
+    dari penutupan sebulan lalu (b = 1000 berarti tanpa batas), rata-rata jarak
+    tertinggi ke terendah 14 hari sebelumnya minimal r% dari penutupan kemarin, minimal j% (dari penutupan
+    kemarin) di bawah tertinggi hari ini, 1 tick paling besar t% harga, dan harganya di bawah Rp h.
+    """
+    B, ya, lebar, tutup = D["bar"], set(), [], {}
     for h in hari:
-        lalu = lebar[-14:]
-        lebar.append(100 * (max(B[i][3] for i in h.idx) - min(B[i][4] for i in h.idx)) / h.ref)
-        if len(lalu) < 7 or math.fsum(lalu) / len(lalu) < par["r"] - E:
-            continue
-        for i in h.idx:
-            t, c = B[i][1], B[i][5]
-            naik = 100 * (c - h.ref) / h.ref
-            if t > 780 and par["k"] - E <= naik <= par["n"] + E and 100 * h.f / c <= par["t"] + E:
-                ya.add(i)
+        tgl = dt.date.fromisoformat(h.tgl)
+        puncak, dasar = max(B[i][3] for i in h.idx), min(B[i][4] for i in h.idx)
+        seminggu = [d for d in tutup if (tgl - d).days >= 7]
+        bulan, tahun = (tgl.month - 1, tgl.year) if tgl.month > 1 else (12, tgl.year - 1)
+        sebulan = [d for d in tutup if d <= dt.date(tahun, bulan, min(tgl.day, calendar.monthrange(tahun, bulan)[1]))]
+        lalu, c, akhir = lebar[-14:], B[h.idx[-1]][5], h.idx[-1]
+        lebar.append(puncak - dasar)
+        cukup = B[akhir][1] > 780 and seminggu and len(lalu) >= 7
+        if cukup:
+            naik, pekan = 100 * (c - h.ref) / h.ref, 100 * (c - tutup[max(seminggu)]) / tutup[max(seminggu)]
+            gerak, jarak = 100 * sum(lalu) / len(lalu) / h.ref, 100 * (puncak - c) / h.ref
+            if par["k"] - E <= naik <= par["n"] + E and pekan >= par["m"] - E and gerak >= par["r"] - E and jarak >= par["j"] - E and 100 * h.f / c <= par["t"] + E and c < par["h"]:
+                if par["b"] < 1000 and not (sebulan and 100 * (c - tutup[max(sebulan)]) / tutup[max(sebulan)] <= par["b"] + E):
+                    tutup[tgl] = h.tutup
+                    continue
+                ya.add(akhir)
+        tutup[tgl] = h.tutup
     return ya
 
 
@@ -185,12 +201,71 @@ def sinyal(D, hari, s, par):
     return ya
 
 
+def jalan_sore(D, hari, s, par, sig):
+    """Sore kuat: beli di harga penutupan, jual di harga pembukaan hari berikutnya. Tanpa target, stop, dan batas harian.
+
+    Limit belinya harga tertinggi yang masih memenuhi syarat: j% di bawah tertinggi, naik paling banyak n%, di bawah ARA,
+    di bawah Rp h, dan paling jauh 5 tick di atas harga terakhir.
+    Kalau pembukaannya terkunci ARB, dijual di harga buka bar pertama yang ada pembelinya.
+    """
+    B, fb, fj = D["bar"], s["feeB"] / 100, s["feeJ"] / 100
+    kas = puncak = s["modal"]
+    trx, pegang, meterai, dd, lewat = [], None, 0, 0.0, Counter(ara=0, modal=0, volume=0, antre=0, lelang=0)
+    for x, h in enumerate(hari):
+        putaran, perubahan = 0, []
+
+        def jual(i, harga, selip, sebab):
+            nonlocal putaran, pegang, kas
+            jadi = max(h.bawah, harga - selip * h.f)
+            laba = pegang["q"] * (jadi * (1 - fj) - pegang["b"] * (1 + fb))
+            trx.append([pegang["i"], i, pegang["b"], jadi, pegang["q"], sebab, laba])
+            putaran, pegang, kas = putaran + jadi * pegang["q"], None, kas + laba
+            perubahan.append(kas)
+
+        if pegang:
+            bebas = [i for i in h.idx if B[i][3] > h.bawah]  # bar yang ada pembelinya di atas ARB
+            pertama = h.idx[0]
+            if bebas and bebas[0] == pertama and not pegang["macet"]:
+                jual(pertama, B[pertama][2], s["selipL"], "pagi")
+            elif bebas:
+                jual(bebas[0], B[bebas[0]][2], s["selip"], "arb")
+            else:
+                pegang["macet"] = True
+        akhir = h.idx[-1]
+        if pegang is None and akhir in sig and x < len(hari) - 1:
+            p = h.tutup
+            tertinggi = max(B[i][3] for i in h.idx)
+            limit = min(bawahkan(tertinggi - par["j"] / 100 * h.ref, h.f), bawahkan(h.ref * (1 + par["n"] / 100), h.f), h.atas - h.f, ataskan(par["h"], h.f) - h.f, B[akhir][5] + 5 * h.f)
+            b = min(p + s["selipL"] * h.f, h.atas)
+            ramai = (sum(B[k][6] for k in range(akhir - 20, akhir)) / 20 if akhir >= 20 else 0) * s["bagian"] / 10_000 if s["bagian"] > 0 else math.inf
+            lot = math.floor(min(kas * (1 - s["kas"] / 100) / s["posisi"] / (b * (1 + fb)) / 100, ramai) + E)
+            if p >= h.atas:
+                lewat["ara"] += 1
+            elif p > limit + E:
+                lewat["lelang"] += 1
+            elif lot < 1:
+                lewat["volume" if ramai < 1 else "modal"] += 1
+            else:
+                pegang = dict(i=akhir, b=b, q=lot * 100, macet=False)
+                putaran += b * lot * 100
+        if s["meterai"] and putaran > 10_000_000:
+            meterai, kas = meterai + 10_000, kas - 10_000
+            perubahan.append(kas)
+        for v in perubahan:
+            puncak = max(puncak, v)
+            dd = max(dd, (puncak - v) / puncak)
+    if pegang:  # data habis saat masih terkunci ARB: dinilai di harga terakhir tanpa slippage
+        laba = pegang["q"] * (B[-1][5] * (1 - fj) - pegang["b"] * (1 + fb))
+        trx.append([pegang["i"], len(B) - 1, pegang["b"], B[-1][5], pegang["q"], "arb", laba])
+        kas += laba
+    return trx, kas, meterai, dd * 100, lewat, pegang is not None
+
+
 def jalan(D, hari, s, sig):
     B, fb, fj = D["bar"], s["feeB"] / 100, s["feeJ"] / 100
-    sore = s["strategi"] == "sore"  # tanpa target, stop, trailing, dan batas harian; ukurannya dari pembagian dana
-    cepat, inap, bid = s["strategi"] not in ("bpjs", "bsjp", "sore"), s["strategi"] in ("bsjp", "sore"), s["caraBeli"] == "antre"
+    cepat, inap, bid = s["strategi"] not in ("bpjs", "bsjp"), s["strategi"] == "bsjp", s["caraBeli"] == "antre"
     eq, trx, P, meterai, puncak, dd = s["modal"], [], None, 0, s["modal"], 0.0
-    lewat = Counter(ara=0, modal=0, volume=0, antre=0)
+    lewat = Counter(ara=0, modal=0, volume=0, antre=0, lelang=0)
 
     def jam_boleh(h, i, z):
         """bolehkah order beli dipasang di bar i?"""
@@ -222,7 +297,7 @@ def jalan(D, hari, s, sig):
             catat(laba)
             nilai += jadi * P["q"]
             beruntun, keluar_di, P = (0 if laba > 0 else beruntun + 1), i, None
-            if not sore and ((s["rugiHari"] > 0 and awal - eq >= s["rugiHari"] / 100 * awal) or (s["rentet"] > 0 and beruntun >= s["rentet"])):
+            if (s["rugiHari"] > 0 and awal - eq >= s["rugiHari"] / 100 * awal) or (s["rentet"] > 0 and beruntun >= s["rentet"]):
                 libur = True
 
         for z, i in enumerate(h.idx):
@@ -270,9 +345,6 @@ def jalan(D, hari, s, sig):
                             sl, tp = min(bawahkan(b * (1 - s["sl"] / 100), h.f), b - h.f), max(ataskan(b * (1 + s["tp"] / 100), h.f), b + h.f)
                         risiko = b * (1 + fb) - max(sl - s["selip"] * h.f, 0) * (1 - fj)
                         bisa = min(eq * s["risiko"] / 100 / risiko, eq * s["porsi"] / 100 / (b * (1 + fb))) / 100
-                        if sore:
-                            sl, tp = -math.inf, math.inf
-                            bisa = eq * (1 - s["kas"] / 100) / s["posisi"] / (b * (1 + fb)) / 100
                         ramai = (sum(B[k][6] for k in range(i - 20, i)) / 20 if i >= 20 else 0) * s["bagian"] / 100 / 100 if s["bagian"] > 0 else math.inf
                         lot = math.floor(min(bisa, ramai) + E)
                         if (harga if bid else o) >= h.atas or (not inap and tp > h.atas):
@@ -296,7 +368,7 @@ def jalan(D, hari, s, sig):
                     P["macet"] = True
                 else:
                     lepas(i, c, s["selip"], "arb" if P["macet"] else "pagi" if P["hari"] != x else "tutup")
-            if P and s["trail"] > 0 and not sore:
+            if P and s["trail"] > 0:
                 P["top"] = max(P["top"], hi)
                 baru = P["top"] - s["trail"] * h.f if s["satuan"] == "tick" else bawahkan(P["top"] * (1 - s["trail"] / 100), h.f)
                 if baru > P["sl"]:
@@ -342,8 +414,9 @@ def kira(k, hari):
     R, hasil, dalam = undian(k["biji"]), [], []
     for _ in range(k["kali"]):
         kas, puncak, turun, jualan = k["modal"], k["modal"], 0, 0
+        daftar = [hari[int(next(R) * len(hari))] for _ in hari]
         for _ in range(k["panjang"]):
-            calon, pilih = list(hari[int(next(R) * len(hari))]), []
+            calon, pilih = list(daftar[int(next(R) * len(hari))]), []
             for i in range(min(k["posisi"], len(calon))):
                 j = i + int(next(R) * (len(calon) - i))
                 calon[i], calon[j] = calon[j], calon[i]
@@ -374,7 +447,7 @@ for n, k in enumerate(X["kasus"]):
     kunci = (k["x"], s["strategi"], tuple(sorted(k["par"].items())), s["atasVwap"], s["saringNaik"] and (s["naikMin"], s["naikMaks"]))
     if kunci not in simpan:
         simpan[kunci] = sinyal(D, h, s, k["par"])
-    T, eq, mt, dd, lewat, sisa = jalan(D, h, s, simpan[kunci])
+    T, eq, mt, dd, lewat, sisa = jalan_sore(D, h, s, k["par"], simpan[kunci]) if s["strategi"] == "sore" else jalan(D, h, s, simpan[kunci])
     total += len(T)
     sebab.update(t[5] for t in T)
     per[s["strategi"]] += len(T)
@@ -403,7 +476,7 @@ for b in X["bagi"]:
         beda += 1
         print("BEDA pembagian dana", b, lot, sisa)
 for k in X["kira"]:
-    a = kira(k, X["riset"])
+    a = kira(k, X["riset"][k["era"]])
     if any(abs(a[x] - k["hasil"][x]) > 1e-3 for x in a):
         beda += 1
         print("BEDA perkiraan", k, a)

@@ -1,6 +1,6 @@
 // Membuat aplikasi bisa dibuka tanpa internet. Setelan, data saham, dan catatan tidak lewat sini.
 // Naikkan VERSI setiap kali isi repo berubah, dan samakan dengan ?v= di tiga baris skrip terakhir index.html (diperiksa uji/uji.js).
-const VERSI = 5;
+const VERSI = 6;
 const SIMPANAN = `scalping-saham-${VERSI}`;
 const BERKAS = ['./', `mesin.js?v=${VERSI}`, `riset.js?v=${VERSI}`, `aplikasi.js?v=${VERSI}`, 'font.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 

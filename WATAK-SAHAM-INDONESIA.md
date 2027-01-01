@@ -49,6 +49,7 @@ Batas harga untuk Papan Utama, Pengembangan, dan Ekonomi Baru, berlaku 1 Januari
 | Di atas Rp5.000 | 20% | 7% |
 
 - **Di ARA** antrean beli menumpuk, jadi Anda belum tentu dapat barang.
+- ARB-nya baru dipersempit dari 15% menjadi 7% pada 19 Oktober 2026, setelah IHSG jatuh 11,57% dalam sehari. Penurunan besar sekarang terbagi ke beberapa hari: sejak itu, saham yang ditutup turun 6,5% atau lebih besoknya rata-rata dibuka turun lagi 2%.
 - **Di ARB** tidak ada pembeli, jadi stop tidak bekerja. Saham Rp1.000 yang terkunci ARB tiga hari berturut-turut turun ke Rp930, Rp865, lalu Rp805. Ruginya 19,5%, padahal stop-nya mungkin hanya 4 tick.
 
 **Yang dilakukan sistem:** pembelian di ARA dibatalkan. Posisi yang terkunci ARB dibawa sampai ada pembeli, termasuk ke hari berikutnya. Saham yang terkunci ARB lebih dari 5% hari ditandai rawan. Tiket menolak kalau target di atas ARA atau stop di bawah ARB. Data lama dihitung dengan batas yang berlaku pada tanggal itu.
@@ -68,11 +69,18 @@ Batas harga untuk Papan Utama, Pengembangan, dan Ekonomi Baru, berlaku 1 Januari
 | Senin sampai Kamis | 09.00 sampai 12.00 | 13.30 sampai 15.49 |
 | Jumat | 09.00 sampai 11.30 | 14.00 sampai 15.49 |
 
-Pra-penutupan dimulai 15.50. Sebelum sesi 1 ada pra-pembukaan pukul 08.45 sampai 08.59. Sejak 9 Desember 2024 sesi itu berlaku untuk papan Utama, Pengembangan, dan Ekonomi Baru, tidak lagi hanya LQ45. Order jual dan beli dikumpulkan dulu, lalu dipertemukan di satu harga pembukaan. Peraturan bursa juga mengatur periode mulai 08.56 saat order tidak bisa lagi dibatalkan atau diubah, jadi pasang sebelum itu.
+Selain dua sesi itu ada dua lelang harga. Order jual dan beli dikumpulkan dulu, lalu dipertemukan di satu harga:
+
+| Lelang | Order dipasang | Tidak bisa diubah atau dibatalkan | Order dipertemukan |
+|---|---|---|---|
+| Pra-pembukaan | mulai 08.45 | mulai 08.56 | 08.58 sampai 08.59, menjadi harga pembukaan |
+| Pra-penutupan | mulai 15.50 | mulai 15.56 | pukul 16.00, menjadi harga penutupan |
+
+Sejak 9 Desember 2024 pra-pembukaan berlaku untuk papan Utama, Pengembangan, dan Ekonomi Baru, tidak lagi hanya LQ45. Karena semua order mendapat satu harga, di lelang tidak ada selisih bid dan offer. Ini cara masuk dan keluar yang paling murah.
 
 Penelitian di BEI menemukan volume dan volatilitas membentuk huruf U: tinggi setelah buka, sepi di tengah hari, lalu naik lagi menjelang tutup.
 
-**Yang dilakukan sistem:** jam beli diatur terpisah untuk sesi 1 dan sesi 2. Posisi bisa ditutup sebelum istirahat siang supaya tidak kena loncatan harga. Jam ramai tiap saham dihitung dari datanya sendiri. Pra-penutupan tidak dipakai untuk membeli. Pra-pembukaan dipakai untuk menjual saham Sore kuat.
+**Yang dilakukan sistem:** jam beli diatur terpisah untuk sesi 1 dan sesi 2. Posisi bisa ditutup sebelum istirahat siang supaya tidak kena loncatan harga. Jam ramai tiap saham dihitung dari datanya sendiri. Sore kuat hanya membeli di pra-penutupan dan menjual di pra-pembukaan. Strategi lain tidak memakai lelang.
 
 ## 5. Biaya jual lebih mahal, plus bea meterai
 
@@ -104,7 +112,11 @@ BEI mengosongkan daftar saham yang boleh di-short untuk November 2026, Desember 
 - **BPJS (beli pagi jual sore):** ikut saham yang kuat sejak pagi, dijual sebelum tutup.
 - **BSJP (beli sore jual pagi):** beli saham yang kuat menjelang tutup, dijual besok pagi. Risikonya harga dibuka jauh di bawah stop.
 
-Ketiganya diuji di 518 saham dengan biaya lengkap. Open = Low dan BPJS rugi sekitar 1,2% per transaksi. BSJP biasa rugi 0,5%. Yang untung hanya BSJP dengan syarat ketat, di sistem ini disebut **Sore kuat**: saham yang sudah naik 5% sampai 20% hari itu dan biasa bergerak minimal 5% sehari, dijual tepat di pembukaan besok. Rinciannya di [RISET-SCALPING.md](RISET-SCALPING.md).
+Ketiganya diuji dengan biaya lengkap. Sejak Oktober 2026, Open = Low dan BPJS rugi 0,7% sampai 0,9% per transaksi di saham besar, dan BSJP biasa rugi 0,26% di semua saham. Yang masih untung hanya BSJP dengan syarat ketat, di sistem ini disebut **Sore kuat**. Rinciannya di [RISET-SCALPING.md](RISET-SCALPING.md).
+
+**Ritmenya bisa berubah.** Beli sore jual pagi lebih mudah sebelum Oktober 2026. Setelah MSCI membuka konsultasi untuk mengeluarkan Indonesia dari kelompok Emerging Market, nilai transaksi bursa menyusut dari sekitar Rp32 triliun sehari (Januari 2026) menjadi Rp7 triliun (Desember 2026), dan kandidat yang besoknya dibuka naik turun dari 57% menjadi 47%. Syarat Sore kuat diperketat karena itu.
+
+**Saham yang naik terlalu cepat sering disuspensi.** Dari saham yang memenuhi syarat lain tetapi sudah naik lebih dari 60% dalam sebulan, 21 dari 100 disuspensi besoknya. Saat dibuka lagi bisa terkunci ARB berhari-hari, dan ruginya pernah 46%. Di bawah batas itu hampir tidak ada yang disuspensi.
 
 **Yang dilakukan sistem:** Sore kuat menjadi strategi utama. Loncatan harga semalam ikut dihitung, dan pengamannya adalah pembagian dana ke beberapa saham.
 
@@ -118,8 +130,9 @@ Untuk Sore kuat:
 
 | Penilaian | Syaratnya |
 |---|---|
-| Layak dipantau | rentang harian rata-rata 14 hari minimal 5%, 1 tick paling besar 0,8% dari harga, dan 1 lot-nya muat di jatah Anda |
-| Kurang lincah | rentang hariannya di bawah 5% |
+| Layak dipantau | rentang harian rata-rata 14 hari minimal 7%, harga di bawah Rp2.000, 1 tick paling besar 0,8% dari harga, dan 1 lot-nya muat di jatah Anda |
+| Kurang lincah | rentang hariannya di bawah 7% |
+| Harga tinggi | harganya Rp2.000 ke atas |
 | Tick mahal | 1 tick lebih dari 0,8% dari harga |
 | Terlalu mahal | 1 lot lebih besar dari jatah tiap saham |
 | Terlalu sepi | nilai transaksi di bawah Rp1 miliar sehari, atau lebih dari separuh bar kosong |
@@ -150,6 +163,8 @@ Untuk scalping cepat:
 - ARB Rp1 untuk harga Rp11 sampai Rp14: [Bisnis.com, 20 Oktober 2026](https://market.bisnis.com/read/20261020/7/2014004/bei-ubah-batas-arb-saham-kategori-rp11-sampai-rp14-menjadi-rp1)
 - Papan Pemantauan Khusus dan jadwal lelangnya: [Katadata, 29 September 2026](https://katadata.co.id/finansial/bursa/6abb5e58440ef/mengenal-aturan-fca-di-pasar-saham-dan-mekanisme-perdagangannya-apa-yang-baru), [Bisnis.com, 28 September 2026](https://market.bisnis.com/read/20260928/7/2007687/bei-ubah-ketentuan-papan-pemantauan-khusus-fca-berlaku-hari-ini-289)
 - Pra-pembukaan untuk hampir semua saham: [EmitenNews, Desember 2024](https://emitennews.com/news/bei-saham-di-3-papan-ini-masuk-pre-opening-pada-9-desember-2024/10). Periode order tidak bisa dibatalkan: [Kontan, 6 Desember 2024](https://investasi.kontan.co.id/news/catat-mulai-2025-investor-tak-bisa-lagi-sembarangan-batalkan-pesanan-saham)
+- Jadwal lelang dan periode tidak bisa dibatalkan (Kep-00158/BEI/10-2026): [HeyGoTrade](https://www.heygotrade.com/id/edukasi/jam-buka-bursa-saham-indonesia/)
+- Jatuhnya IHSG 16 Oktober 2026 dan konsultasi MSCI: [Katadata](https://katadata.co.id/finansial/bursa/6ad1890554503/ihsg-dibuka-trading-halt-8-01-imbas-msci-kapitalisasi-pasar-menguap-rp-760-t). ARB menjadi 7%: [Bisnis.com, 19 Oktober 2026](https://market.bisnis.com/read/20261019/7/2013651/bei-pangkas-batas-auto-rejection-bawah-arb-jadi-asimetris-7)
 - Jam perdagangan: [Metro TV News](https://www.metrotvnews.com/read/b7WCmZ00-wajib-tahu-simak-jam-operasional-perdagangan-saham-di-bei)
 - Pola U: volume, [Syamni, Jurnal Manajemen Teori dan Terapan 2009](https://e-journal.unair.ac.id/JMTT/article/download/2377/1732/5883); volatilitas di semua kelompok fraksi, [katalog Perpusnas](https://ios.perpusnas.go.id/Record/IOS18064.20281282/TOC)
 - Bea meterai per trade confirmation harian: [Kontan, penjelasan BEI](https://investasi.kontan.co.id/news/simak-penjelasan-detail-manajemen-bursa-efek-indonesia-terkait-pengenaan-bea-meterai), [Kontan, batas Rp10 juta](https://insight.kontan.co.id/news/mayoritas-anggota-bursa-jadi-pemungut-bea-meterai)

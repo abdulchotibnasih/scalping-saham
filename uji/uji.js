@@ -26,6 +26,7 @@ uji('ARB mengikuti tanggal data', () => {
 // satu hari bar 5 menit dari 09.00; tiap bar [buka, tinggi, rendah, tutup, volume]
 const hr = Date.parse('2026-12-14') / 864e5; // Senin
 const jamBar = []; for (const [a, b] of [[540,720],[810,950]]) for (let m = a; m < b; m += 5) jamBar.push(m);
+jamBar.push(960); // bar ke-65: harga lelang pra-penutupan
 const buat = (hari, ref0 = 1000) => M.rapikan(hari.flatMap((bars, x) => bars.map((b, i) => [(hr + x) * 1440 + jamBar[i], ...b])), { nama: 'T', ref0 });
 const datar = (k, p = 1000, v = 1e6) => Array.from({ length: k }, () => [p, p, p, p, v]);
 const CEPAT = { ...M.AWAL, strategi: 'breakout', selip: 1, modal: 50e6, jamSore: 940, jamPagi: 570 }; // setelan scalping cepat untuk kasus hitung tangan
@@ -169,7 +170,7 @@ uji('profil: data di bawah 5 hari belum dinilai', () => {
 uji('profil: saham yang sering terkunci ARB ditandai rawan', () => {
   const d = M.contoh(4200, { nama: 'x', biji: 95, gerak: 3.2, vol: 5e5, lonjak: 6 }), p = M.profil(d, CEPAT); sama([p.kelas, p.kunciArb], ['layak', 1]);
   // lima hari berselang-seling dikunci: semua harga setelah bar ke-50 sama dengan ARB hari itu
-  const m = d.H.flatMap((H, x) => Array.from({ length: H.b - H.a }, (_, z) => { const i = H.a + z, k = x >= 50 && x % 2 === 0 && z >= 50, w = H.bawah; return [Date.parse(H.tgl) / 60000 + d.m[i], ...(k ? [w, w, w, w] : [d.o[i], d.h[i], d.l[i], d.c[i]]), d.v[i]]; })), e = M.rapikan(m, { ref0: d.H[0].tutup0 }), q = M.profil(e, CEPAT);
+  const m = d.H.flatMap((H, x) => { const t0 = Date.parse(H.tgl) / 60000, w = H.bawah, kunci = x >= 50 && x % 2 === 0, akhir = kunci ? w : H.tutup; return [...Array.from({ length: H.b - H.a }, (_, z) => { const i = H.a + z; return [t0 + d.m[i], ...(kunci && z >= 50 ? [w, w, w, w] : [d.o[i], d.h[i], d.l[i], d.c[i]]), d.v[i]]; }), [t0 + 960, akhir, akhir, akhir, akhir, 100]]; }), e = M.rapikan(m, { ref0: d.H[0].tutup0 }), q = M.profil(e, CEPAT);
   sama([q.kunciArb, q.kelas], [6, 'rawan']); // 1 dari data aslinya ditambah 5
 });
 uji('biaya melonjak saat harga masuk kelompok fraksi baru', () => { dekat(M.biayaPersen(498, CEPAT), 0.4 + 400 / 498); dekat(M.biayaPersen(500, CEPAT), 0.4 + 1000 / 500); dekat(M.biayaPersen(500, { ...CEPAT, caraBeli: 'antre' }), 0.4 + 500 / 500); dekat(M.biayaPersen(500, { ...CEPAT, selip: 0.5 }), 0.4 + 500 / 500); });
@@ -214,41 +215,89 @@ uji('jeda setelah keluar', () => {
   sama(T[1].i - T[0].j, 4);
 });
 
+// ---------- kalender ----------
+uji('hari bursa berikutnya melompati akhir pekan dan libur', () => {
+  sama(M.bursaBerikut('2027-01-04'), { tgl: '2027-01-06', w: 3, jeda: 2 }); // Selasa 5 Januari libur
+  sama(M.bursaBerikut('2027-01-08'), { tgl: '2027-01-11', w: 1, jeda: 3 }); sama(M.bursaBerikut('2027-01-06').tgl, '2027-01-07');
+  sama(M.bursaBerikut('2027-03-05').tgl, '2027-03-16'); // libur panjang Nyepi dan Lebaran
+});
+
 // ---------- Sore kuat ----------
-// tujuh hari datar di 1.000 dengan rentang 60 (6%), lalu satu hari naik ke 1.060 sejak 14.30, lalu hari berikutnya
-const tujuh = () => Array.from({ length: 7 }, () => { const b = datar(64); b[3] = [1000, 1060, 1000, 1000, 1e6]; return b; });
-const hariNaik = (p = 1060) => { const b = datar(64); for (let i = 48; i < 64; i++) b[i] = [p, p, p, p, 1e6]; return b; }; // bar 48 = 14.30
-const K = (o = {}) => ({ ...M.AWAL, meterai: false, bagian: 0, ...o });
-uji('rentang harian: rata-rata 14 hari sebelumnya, minimal 7 hari', () => {
-  const d = buat([...tujuh(), datar(64), datar(64)]), r = M.rentangHari(d);
-  sama(r.hari.map(x => Math.round(x * 1e6) / 1e6), [6, 6, 6, 6, 6, 6, 6, 0, 0]); sama(r.rata.map(x => (Number.isNaN(x) ? null : Math.round(x * 1e4) / 1e4)), [null, null, null, null, null, null, null, 6, 5.25]); // (7 x 6 + 0) / 8
-  dekat(r.kini, 42 / 9);
-  const e = buat([...Array.from({ length: 10 }, () => datar(64)), ...tujuh(), datar(64)]); dekat(M.rentangHari(e).rata[17], 42 / 14); // hanya 14 hari terakhir yang dihitung
+// tujuh hari datar di 1.000 dengan rentang 80 (8%), lalu satu hari naik sejak 14.30 dengan puncak lebih tinggi dari harga akhirnya
+const tujuh = () => Array.from({ length: 7 }, () => { const b = datar(64); b[3] = [1000, 1060, 980, 1000, 1e6]; return b; });
+const hariNaik = (p = 1100, puncak = p + 30, lelang = null) => { const b = datar(64); for (let i = 48; i < 64; i++) b[i] = [p, p, p, p, 1e6]; b[50] = [p, puncak, p, p, 1e6]; if (lelang) b.push([lelang, lelang, lelang, lelang, 1e6]); return b; }; // bar 48 = 14.30
+const P = (o = {}) => ({ par: { sore: { b: 1000, ...o } } }); // contohnya hanya beberapa hari, jadi batas kenaikan sebulan dimatikan kecuali diuji
+const K = (o = {}) => ({ ...M.AWAL, ...P(), meterai: false, bagian: 0, ...o });
+uji('rentang harian: rata-rata rupiah 14 hari sebelumnya dibagi penutupan kemarin, minimal 7 hari', () => {
+  const d = buat([...tujuh(), hariNaik(1100, 1130), datar(64, 1100)]), r = M.rentangHari(d);
+  sama(r.hari.map(x => Math.round(x * 1e6) / 1e6), [8, 8, 8, 8, 8, 8, 8, 13, 0]); // hari ke-8: 1.130 - 1.000 = 130
+  sama(r.rata.map(x => (Number.isNaN(x) ? null : Math.round(x * 1e4) / 1e4)), [null, null, null, null, null, null, null, 8, 7.8409]); // (7 x 80 + 130) / 8 = 86,25 dibagi 1.100
+  dekat(r.kini, (7 * 80 + 130 + 0) / 9 / 1100 * 100);
+  const e = buat([...Array.from({ length: 10 }, () => datar(64)), ...tujuh(), datar(64)]); dekat(M.rentangHari(e).rata[17], 7 * 80 / 14 / 1000 * 100); // hanya 14 hari terakhir yang dihitung
 });
-uji('Sore kuat: sinyal hanya di sesi 2, naik 5% sampai 20%, dan rentangnya cukup', () => {
-  const k = (hari, o = {}) => { const d = buat([...tujuh(), hari]); return [...M.sinyal(d, K({ par: { sore: o } }))].flatMap((x, i) => (x ? [i - d.H[7].a] : [])); };
-  sama(k(hariNaik()), Array.from({ length: 16 }, (_, i) => 48 + i)); sama(k(hariNaik(1045)), []); sama(k(hariNaik(1050)).length, 16); sama(k(hariNaik(1200)).length, 16); sama(k(hariNaik(1205)), []);
-  const pagi = datar(64); for (let i = 10; i < 30; i++) pagi[i] = [1060, 1060, 1060, 1060, 1e6]; sama(k(pagi), []);
-  sama(k(hariNaik(), { r: 6 }).length, 16); sama(k(hariNaik(), { r: 6.5 }), []); // rentang rata-ratanya tepat 6%
-  sama(k(hariNaik(), { t: 0.5 }).length, 16); sama(k(hariNaik(), { t: 0.4 }), []); // 1 tick = 5 / 1.060 = 0,47%
-  const d = buat([...tujuh().slice(0, 6), hariNaik()]); sama([...M.sinyal(d, K())].some(Boolean), false); // baru 6 hari
+uji('kenaikan seminggu: dasarnya penutupan 7 hari kalender sebelumnya', () => {
+  const d = buat(Array.from({ length: 10 }, (_, x) => datar(64, 1000 + 5 * x))), m = M.mingguLalu(d);
+  sama(m.map(x => (Number.isNaN(x) ? null : x)), [null, null, null, null, null, null, null, 1000, 1005, 1010]);
+  // ada hari tanpa data: hari bursa terakhir sebelum batas yang dipakai
+  const e = M.rapikan([0, 1, 2, 5, 9].flatMap(x => datar(64, 1000 + 5 * x).map((b, i) => [(hr + x) * 1440 + jamBar[i], ...b])), { ref0: 1000 }); sama(M.mingguLalu(e).at(-1), 1010); // hari 9 - 7 = hari 2
 });
-uji('Sore kuat: beli 15.30, tanpa stop walau harganya jatuh, jual di pembukaan besok', () => {
-  const b = hariNaik(); for (let i = 61; i < 64; i++) b[i] = [990, 990, 990, 990, 1e6]; // setelah dibeli harganya jatuh 6,6%
-  const besok = datar(64, 1080); const d = buat([...tujuh(), b, besok]), u = M.uji(d, K()), t = u.trx[0];
-  sama(u.trx.length, 1); sama([d.m[t.i], t.x, t.xj, d.m[t.j], t.masuk0, t.masuk, t.keluar0, t.keluar, t.alasan], [930, 7, 8, 540, 1060, 1062.5, 1080, 1077.5, 'pagi']);
-  // dana 1 juta, kas 10%, 3 saham: jatah 300.000 / (1.062,5 x 1,0015 x 100) = 2,82 lot
-  sama(t.lembar, 200); dekat(t.bersih, 200 * (1077.5 * .9975 - 1062.5 * 1.0015)); dekat(u.eq, 1e6 + t.bersih);
+uji('kenaikan sebulan: dasarnya tanggal yang sama bulan lalu', () => {
+  const pada = tgl => M.rapikan(tgl.flatMap((t, x) => datar(64, 1000 + 5 * x).map((b, i) => [Date.parse(t) / 6e4 + jamBar[i], ...b])), { ref0: 1000 });
+  sama(M.bulanLalu(pada(['2026-11-27', '2026-11-30', '2026-12-01', '2026-12-30'])).at(-1), 1005); // 30 Nov
+  sama(M.bulanLalu(pada(['2026-11-27', '2026-12-01', '2026-12-30'])).at(-1), 1000); // 30 Nov tidak ada, jadi 27 Nov
+  sama(M.bulanLalu(pada(['2027-02-25', '2027-02-26', '2027-03-01', '2027-03-31'])).at(-1), 1005); // 31 Mar -> 28 Feb, hari bursa terakhirnya 26 Feb
+  sama(M.bulanLalu(pada(['2026-12-15', '2026-12-16', '2027-01-15'])).at(-1), 1000); A.ok(Number.isNaN(M.bulanLalu(pada(['2026-12-16', '2027-01-15'])).at(-1)));
+});
+uji('Sore kuat: yang naik terlalu jauh dalam sebulan dilewati', () => {
+  // 18 hari datar di harga awal, 14 hari di 1.000, lalu hari kenaikan ke 1.100. Sebulan sebelumnya masih di harga awal
+  const k = (awal, o) => { const h = [...Array.from({ length: 18 }, () => datar(64, awal)), ...tujuh(), ...tujuh(), hariNaik()], d = buat(h); return [...M.sinyal(d, { ...K(), par: { sore: { ...o } } })].some((x, i) => x && i >= d.H.at(-1).a); };
+  sama([k(690), k(685)], [true, false]); // 1.100 / 690 = +59,4% ; 1.100 / 685 = +60,6%
+  sama(k(685, { b: 61 }), true); sama(k(300, { b: 1000 }), true);
+  const d = buat([...tujuh(), hariNaik()]); sama([...M.sinyal(d, { ...K(), par: {} })].some(Boolean), false); // datanya belum sebulan, jadi belum bisa dinilai
+});
+uji('Sore kuat: dinilai sekali di bar terakhir, dan semua syaratnya harus terpenuhi', () => {
+  const k = (hari, o = {}) => { const d = buat([...tujuh(), hari]); return [...M.sinyal(d, K(P(o)))].flatMap((x, i) => (x ? [i - d.H[7].a] : [])); };
+  sama(k(hariNaik()), [63]); sama(k(hariNaik(1095)), []); sama(k(hariNaik(1095), { m: 9.5 }), [63]); // naik seminggu 10%
+  sama(k(hariNaik(1200)), [63]); sama(k(hariNaik(1205)), []); sama(k(hariNaik(1045), { m: 0 }), []); sama(k(hariNaik(1050), { m: 0 }), [63]);
+  sama(k(hariNaik(1100, 1110)), [63]); sama(k(hariNaik(1100, 1105)), []); sama(k(hariNaik(1100, 1105), { j: 0.5 }), [63]); // 10 dari 1.000 = 1% di bawah tertinggi
+  sama(k(hariNaik(), { r: 8 }), [63]); sama(k(hariNaik(), { r: 8.5 }), []); // rentang rata-ratanya tepat 8%
+  sama(k(hariNaik(), { t: 0.5 }), [63]); sama(k(hariNaik(), { t: 0.4 }), []); // 1 tick = 5 / 1.100 = 0,45%
+  sama(k(hariNaik(), { h: 1105 }), [63]); sama(k(hariNaik(), { h: 1100 }), []); // harganya harus di bawah batas
+  const pagi = datar(64); for (let i = 10; i < 30; i++) pagi[i] = [1100, 1130, 1100, 1100, 1e6]; sama(k(pagi), []); // naiknya hilang lagi sebelum sore
+  const d = buat([...tujuh().slice(0, 6), hariNaik()]); sama([...M.sinyal(d, K(P({ m: -50 })))].some(Boolean), false); // baru 6 hari
+});
+uji('Sore kuat: beli di harga penutupan, jual di harga pembukaan besok, tanpa slippage', () => {
+  const d = buat([...tujuh(), hariNaik(1100, 1130, 1105), datar(65, 1150)]), u = M.uji(d, K()), t = u.trx[0];
+  sama(d.H[7].tutup, 1105); sama(d.H[8].ref, 1105);
+  sama(u.trx.length, 1); sama([t.i - d.H[7].a, t.x, t.xj, t.j - d.H[8].a, t.masuk0, t.masuk, t.keluar0, t.keluar, t.alasan], [63, 7, 8, 0, 1105, 1105, 1150, 1150, 'pagi']);
+  // dana 1 juta, kas 10%, 3 saham: jatah 300.000 / (1.105 x 1,0015 x 100) = 2,71 lot
+  sama(t.lembar, 200); dekat(t.bersih, 200 * (1150 * .9975 - 1105 * 1.0015)); dekat(u.eq, 1e6 + t.bersih); sama(Number.isNaN(t.lama), true);
   sama(M.uji(d, K({ posisi: 1, kas: 0 })).trx[0].lembar, 900); sama(M.porsiDari(K({ posisi: 4, kas: 20 })), 20); sama(M.porsiDari(S({ porsi: 35 })), 35);
-  sama(M.uji(d, K({ posisi: 1, kas: 0, risiko: 0.1, rugiHari: 0.1, trail: 1 })).trx[0].lembar, 900); // batas risiko, batas harian, dan trailing hanya untuk strategi lain
+  sama(M.uji(d, K({ posisi: 1, kas: 0, risiko: 0.1, rugiHari: 0.1, trail: 1, selip: 5 })).trx[0].bersih, M.uji(d, K({ posisi: 1, kas: 0 })).trx[0].bersih); // batas risiko, batas harian, trailing, dan slippage biasa hanya untuk strategi lain
+  const q = M.uji(d, K({ selipL: 0.5 })).trx[0]; sama([q.masuk, q.keluar], [1107.5, 1147.5]);
+});
+uji('Sore kuat: tidak dapat kalau penutupannya lewat harga limit', () => {
+  // limit: tertinggi 1.130 - 1% dari 1.000 = 1.120
+  const L = (tinggi, atas, harga) => M.batasLelang(1000, tinggi, atas, 5, M.nilaiPar(K()), harga);
+  sama(L(1130, 1250, 1100), 1120); sama(L(1300, 1250, 1180), 1200); sama(L(1300, 1190, 1180), 1185); sama(L(1128, 1250, 1100), 1115); sama(L(1300, 1250, 1100), 1125); // naik paling banyak 20%, di bawah ARA, dan paling jauh 5 tick dari harga terakhir
+  const H = h => M.batasLelang(1000, 1300, 1250, 5, M.nilaiPar(K(P({ h }))), 1100); sama([H(1110), H(1112), H(2000)], [1105, 1110, 1125]); // tetap di bawah batas harga
+  const coba = lelang => { const d = buat([...tujuh(), hariNaik(1100, 1130, lelang), datar(64, 1150)]), u = M.uji(d, K()); return [u.trx.length, u.lewat.lelang, u.lewat.ara]; };
+  sama(coba(1120), [1, 0, 0]); sama(coba(1125), [0, 1, 0]); sama(coba(1250), [0, 0, 1]); sama(coba(1020), [1, 0, 0]); // penutupan lebih rendah tetap dapat
+  const jauh = lelang => { const d = buat([...tujuh(), hariNaik(1100, 1200, lelang), datar(64, 1150)]); return M.uji(d, K()).trx.length; };
+  sama([jauh(1125), jauh(1130)], [1, 0]); // paling jauh 5 tick dari harga terakhir 1.100
+  const d = buat([...tujuh(), hariNaik()]); sama(M.uji(d, K()).trx.length, 0); // hari terakhir data: tidak ada hari untuk menjual
 });
 uji('Sore kuat: dibuka terkunci ARB, baru terjual setelah ada pembeli', () => {
-  const b = hariNaik(), besok = datar(64, 990); for (let i = 20; i < 64; i++) besok[i] = [1000, 1000, 1000, 1000, 1e6]; // ARB dari 1.060 = 985,8 -> 990
-  const d = buat([...tujuh(), b, besok]), t = M.uji(d, K()).trx[0]; sama([d.H[8].bawah, t.xj, t.j - d.H[8].a, t.keluar0, t.alasan], [990, 8, 20, 1000, 'arb']);
+  const b = hariNaik(), besok = datar(64, 1025); for (let i = 20; i < 64; i++) besok[i] = [1035, 1035, 1035, 1035, 1e6]; // ARB dari 1.100 = 1.023 -> 1.025
+  const d = buat([...tujuh(), b, besok]), t = M.uji(d, K()).trx[0]; sama([d.H[8].bawah, t.xj, t.j - d.H[8].a, t.keluar0, t.keluar, t.alasan], [1025, 8, 20, 1035, 1032.5, 'arb']); // keluarnya di perdagangan biasa, jadi kena slippage setengah tick
 });
+uji('Sore kuat: pembanding acak membeli di sore mana pun', () => {
+  const d = buat([...tujuh(), hariNaik(), datar(64, 1100), datar(64, 1100)]), f = M.pengacak(d, K(), 1); for (let q = 0; q < 20; q++) A.ok(Number.isFinite(f()));
+});
+uji('biaya di lelang hanya fee', () => { dekat(M.biayaPersen(1000, K()), .4); dekat(M.biayaPersen(1000, S({ selip: .5 })), .9); dekat(M.biayaPersen(1000, S({ selip: .5, caraBeli: 'antre' })), .65); dekat(M.biayaPersen(1000, K({ selipL: .25, caraBeli: 'antre' })), .65); });
 uji('penilaian saham untuk Sore kuat', () => {
   const p = (o = {}, papan) => { const d = buat([...tujuh(), datar(64)]); if (papan) M.aturPapan(d, papan); return M.profil(d, K(o)); };
-  dekat(p().rentang, 42 / 8); sama(p().kelas, 'layak'); sama(p({ par: { sore: { r: 5.5 } } }).kelas, 'sempit'); sama(p({ par: { sore: { t: 0.4 } } }).kelas, 'tick');
+  dekat(p().rentang, 560 / 8 / 1000 * 100); sama(p().kelas, 'layak'); sama(p(P({ r: 7.5 })).kelas, 'sempit'); sama(p(P({ t: 0.4 })).kelas, 'tick'); sama(p(P({ h: 1000 })).kelas, 'tinggi');
   sama(p({ modal: 3e5 }).kelas, 'mahal'); // jatah 90.000, 1 lot 100.000
   sama(p({}, 'akselerasi').kelas, 'akselerasi'); sama(p({}, 'khusus').kelas, 'khusus');
   const sepi = buat([...tujuh(), datar(64)].map(h => h.map(x => [...x.slice(0, 4), 1000]))); sama(M.profil(sepi, K()).kelas, 'sepi'); // 64 juta sehari
@@ -281,10 +330,15 @@ uji('perkiraan: satu kandidat yang selalu sama bisa dihitung tangan', () => {
   sama(M.perkiraan([[]], K(), o).tengah, 0);
 });
 uji('ringkasan riset: jumlahnya utuh dan rata-ratanya cocok dengan yang ditulis', () => {
-  const a = Riset.hari.flat(), f = (m, k) => (a.reduce((t, [p, tk, g]) => t + ((p * (1 + g / 100) - k * tk) * .9975) / ((p + m * tk) * 1.0015) - 1, 0) / a.length) * 100, s = Riset.strategi.sore;
-  sama([Riset.hari.length, a.length, s.latih.n + s.uji.n], [Riset.jumlahHari, 1566, 1566]); A.ok(a.every(([p, t, g]) => p >= 100 && p < 1e5 && [1, 2, 5, 10, 25].includes(t) && g > -40 && g < 60));
-  dekat(f(.5, .5), (s.latih.n * s.latih.bersih + s.uji.n * s.uji.bersih) / 1566, .03); A.ok(f(.5, 0) > f(.5, .5) && f(.5, .5) > 0.3 && f(1, 1) < 0);
-  sama(Object.keys(Riset.strategi).sort(), M.STRATEGI.map(q => q.id).sort()); for (const k in Riset.strategi) A.strictEqual(Riset.strategi[k].uji.bersih > 0, k === 'sore');
+  const f = (a, m) => (a.reduce((t, [p, tk, g]) => t + ((p * (1 + g / 100) - m * tk) * .9975) / ((p + m * tk) * 1.0015) - 1, 0) / a.length) * 100;
+  sama([Riset.hari.lalu.length, Riset.hari.kini.length], [426, 62]); // hari bursa 9 Des 2024 sampai 30 Sep 2026, dan 1 Okt sampai 29 Des 2026
+  for (const e of ['lalu', 'kini']) {
+    const a = Riset.hari[e].flat(), q = Riset.strategi.sore[e]; sama(a.length, q.n); dekat(f(a, 0), q.bersih, .03); A.ok(f(a, 0) > f(a, .25) && f(a, .25) > f(a, .5));
+    A.ok(a.every(([p, t, g]) => p >= 120 && p <= 2000 && [1, 2, 5].includes(t) && g > -40 && g < 60 && t / p <= .0085)); // 1 tick paling besar 0,8%, harganya dibulatkan
+    dekat((a.filter(([, , g]) => (1 + g / 100) * .9975 / 1.0015 > 1).length / a.length) * 100, q.menang, 2.5); // hasilnya dibulatkan ke 0,1%, jadi yang pas di titik impas bisa bergeser
+  }
+  sama(Object.keys(Riset.strategi).sort(), M.STRATEGI.map(q => q.id).sort()); for (const k in Riset.strategi) A.strictEqual(Riset.strategi[k].kini.bersih > 0, k === 'sore');
+  A.ok(Riset.terlaluTinggi.suspensi > 10 && Riset.terlaluTinggi.terburuk < -30 && Riset.ditahan < 0); // dipakai di teks aplikasi
 });
 
 // ---------- sifat umum pada data acak ----------
@@ -297,7 +351,7 @@ const acakSetelan = () => {
   for (const k in st.p) par[k] = pil(st.p[k].uji);
   const persen = R() < .3;
   return { ...M.AWAL, strategi: st.id, par: { [st.id]: par }, atasVwap: R() < .3, satuan: persen ? 'persen' : 'tick', tp: persen ? pil([.5,1,1.5,2.5]) : pil([1,2,4,6,9]), sl: persen ? pil([.5,1,2]) : pil([1,2,3,5]),
-    trail: R() < .4 ? (persen ? pil([.5,1]) : pil([1,2,4])) : 0, tahan: pil([5,15,30,60,200]), istirahat: R() < .6, caraBeli: pil(['haka','antre']), antreBar: pil([1,3,6]), meterai: R() < .7, s1: R() < .85, s2: R() < .85, a1: pil([545,570]), b1: pil([630,690]), a2: pil([815,840]), b2: pil([870,910]), saringNaik: R() < .25, naikMin: pil([-3,0,1]), naikMaks: pil([4,12]), jamPagi: pil([545,570,600]), selip: pil([0,.5,1,2]), posisi: pil([1,3,5]), kas: pil([0,10,40]), jeda: pil([0,1,4]), maksHari: pil([1,3,10]), rugiHari: pil([0,1,2]), rentet: pil([0,2,3]),
+    trail: R() < .4 ? (persen ? pil([.5,1]) : pil([1,2,4])) : 0, tahan: pil([5,15,30,60,200]), istirahat: R() < .6, caraBeli: pil(['haka','antre']), antreBar: pil([1,3,6]), meterai: R() < .7, s1: R() < .85, s2: R() < .85, a1: pil([545,570]), b1: pil([630,690]), a2: pil([815,840]), b2: pil([870,910]), saringNaik: R() < .25, naikMin: pil([-3,0,1]), naikMaks: pil([4,12]), jamPagi: pil([545,570,600]), selip: pil([0,.5,1,2]), posisi: pil([1,3,5]), kas: pil([0,10,40]), jeda: pil([0,1,4]), maksHari: pil([1,3,10]), rugiHari: pil([0,1,2]), rentet: pil([0,2,3]), selipL: pil([0,.25,.5]),
     tembus: R() < .7, risiko: pil([.5,1,3]), porsi: pil([20,50,100]), bagian: pil([0,5,20]) };
 };
 uji('kotor - slippage - fee = bersih, modal akhir cocok, harga sesuai fraksi, tidak menginap', () => {
@@ -306,11 +360,11 @@ uji('kotor - slippage - fee = bersih, modal akhir cocok, harga sesuai fraksi, ti
     const d = C[q % 3], s = acakSetelan(), u = M.uji(d, s), r = M.ringkas(u);
     for (const t of u.trx) {
       k++; dekat(t.kotor - t.selip - t.fee, t.bersih, 1e-4); A.ok(t.j >= t.i); A.ok(t.nilai * (1 + s.feeB / 100) <= (t.eq0 + 10000) * M.porsiDari(s) / 100 + 1); // dibawa semalam: meterai hari beli sudah memotong modal
-      const w = t.f * (s.selip % 1 ? .5 : 1); // slippage setengah tick memberi harga rata-rata setengah tick
+      const sore = s.strategi === 'sore', w = t.f * (sore ? .25 : s.selip % 1 ? .5 : 1); // slippage pecahan tick memberi harga rata-rata di antara dua tick
       A.ok(Math.abs(t.masuk / w - Math.round(t.masuk / w)) < 1e-9 && Math.abs(t.keluar / w - Math.round(t.keluar / w)) < 1e-9);
       const inap = M.gayaDari(s) === 'inap';
-      A.ok(t.lembar % 100 === 0); if (t.alasan !== 'arb' && !inap) A.strictEqual(t.x, t.xj); if (inap && t.alasan !== 'arb') A.ok(t.xj - t.x <= 1); if (s.strategi === 'sore') A.ok(['pagi', 'arb'].includes(t.alasan));
-      if (s.caraBeli === 'haka') A.ok(t.masuk0 === d.o[t.i]); else A.ok(t.masuk <= d.o[t.i] + s.selip * t.f && t.masuk >= d.l[t.i]); if (!inap) A.ok(d.ses[t.i] ? s.s2 && d.m[t.i] >= s.a2 && d.m[t.i] <= s.b2 : s.s1 && d.m[t.i] >= s.a1 && d.m[t.i] <= s.b1);
+      A.ok(t.lembar % 100 === 0); if (t.alasan !== 'arb' && !inap) A.strictEqual(t.x, t.xj); if (inap && t.alasan !== 'arb') A.ok(t.xj - t.x <= 1); if (sore) A.ok(['pagi', 'arb'].includes(t.alasan) && t.masuk0 === d.H[t.x].tutup && t.i === d.H[t.x].b - 1);
+      else if (s.caraBeli === 'haka') A.ok(t.masuk0 === d.o[t.i]); else A.ok(t.masuk <= d.o[t.i] + s.selip * t.f && t.masuk >= d.l[t.i]); if (!inap) A.ok(d.ses[t.i] ? s.s2 && d.m[t.i] >= s.a2 && d.m[t.i] <= s.b2 : s.s1 && d.m[t.i] >= s.a1 && d.m[t.i] <= s.b1);
     }
     dekat(u.eq, s.modal + r.bersih, 1e-3); dekat(u.harian.reduce((a, h) => a + h.bersih, 0), r.bersih, 1e-3);
     for (let i = 1; i < u.trx.length; i++) A.ok(u.trx[i].i >= u.trx[i - 1].j, 'posisi bertumpuk');
@@ -319,13 +373,13 @@ uji('kotor - slippage - fee = bersih, modal akhir cocok, harga sesuai fraksi, ti
 });
 uji('tidak mengintip masa depan: data dipotong di tengah, transaksi sebelumnya tetap sama', () => {
   let k = 0;
-  const mentah = d => d.H.flatMap(H => Array.from({ length: H.b - H.a }, (_, z) => { const i = H.a + z; return [Date.parse(H.tgl) / 60000 + d.m[i], d.o[i], d.h[i], d.l[i], d.c[i], d.v[i]]; }));
+  const mentah = d => d.H.flatMap(H => [...Array.from({ length: H.b - H.a }, (_, z) => { const i = H.a + z; return [Date.parse(H.tgl) / 60000 + d.m[i], d.o[i], d.h[i], d.l[i], d.c[i], d.v[i]]; }), [Date.parse(H.tgl) / 60000 + 960, H.tutup, H.tutup, H.tutup, H.tutup, 100]]);
   for (let q = 0; q < 120; q++) {
     const d = C[q % 3], s = acakSetelan(), m = mentah(d), pot = 400 + ((R() * (m.length - 500)) | 0);
     const e = M.rapikan(m.slice(0, pot), { ref0: d.H[0].ref }), a = M.uji(d, s).trx, b = M.uji(e, s).trx;
     // transaksi yang selesai sebelum bar terakhir potongan harus identik
     const akhir = e.H[e.H.length - 1].a; // gaya inap tidak membeli di hari terakhir data, jadi bandingkan sampai hari sebelumnya
-    const batas = M.gayaDari(s) === 'inap' ? akhir : pot - 1, ka = a.filter(t => t.j < batas), kb = b.filter(t => t.j < batas);
+    const batas = M.gayaDari(s) === 'inap' ? akhir : e.n - 1, ka = a.filter(t => t.j < batas), kb = b.filter(t => t.j < batas);
     sama(kb.map(t => [t.i, t.j, t.masuk, t.keluar, t.lembar, t.alasan]), ka.map(t => [t.i, t.j, t.masuk, t.keluar, t.lembar, t.alasan])); k += ka.length;
   }
   console.log('       ', k, 'transaksi dibandingkan');

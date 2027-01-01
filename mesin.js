@@ -27,13 +27,21 @@ const Mesin = (() => {
       bawah = kecil ? ref - 1 : naik(ref * (1 - persenArb(ref, tgl) / 100), f);
     return [atas, Math.max(baru ? 1 : 50, bawah)];
   }
-  // perdagangan berkelanjutan; pra-penutupan mulai 15.50 tidak dipakai untuk transaksi
+  // perdagangan berkelanjutan. Pra-penutupan mulai 15.50 hanya dipakai strategi yang membeli di lelang (Sore kuat)
   const sesiHari = w => (w === 5 ? [[540, 690], [840, 950]] : [[540, 720], [810, 950]]);
 
   // hari bursa tutup menurut kalender BEI 2027; Sabtu dan Minggu tidak ditulis. Tambahkan tahun berikutnya setiap akhir tahun
   const LIBUR =
     '2027-01-01 2027-01-05 2027-02-05 2027-03-08 2027-03-09 2027-03-10 2027-03-11 2027-03-12 2027-03-15 2027-03-25 2027-03-26 2027-05-06 2027-05-17 2027-05-18 2027-05-19 2027-05-20 2027-06-01 2027-08-17 2027-12-24 2027-12-31'.split(' ');
   const adaBursa = (tgl, w) => w > 0 && w < 6 && !LIBUR.includes(tgl);
+  // hari bursa berikutnya setelah tgl: { tgl, w, jeda } dengan jeda = jarak dalam hari kalender
+  function bursaBerikut(tgl) {
+    for (let t = Date.parse(tgl) / 6e4 + HARI, jeda = 1; ; t += HARI, jeda++) {
+      const d = tglDari(t),
+        w = pekan(Math.floor(t / HARI));
+      if (adaBursa(d, w)) return { tgl: d, w, jeda };
+    }
+  }
 
   // ---------- waktu: menit WIB sejak 1 Januari 1970 ----------
   const tglDari = t => new Date(Math.floor(t / HARI) * 864e5).toISOString().slice(0, 10);
@@ -124,7 +132,8 @@ const Mesin = (() => {
         B.push([r[j][1], r[j][2], r[j][3], r[j][4], r[j][5], m, mb, s, !s && m >= ss[0][1] - menit ? 1 : 0]);
       }
       if (B.length > a) {
-        H.push({ tgl: tglDari(r[i][0]), w, a, b: B.length, tutup0: ref });
+        // tutup = harga penutupan, termasuk hasil lelang pra-penutupan kalau ada di datanya
+        H.push({ tgl: tglDari(r[i][0]), w, a, b: B.length, tutup0: ref, tutup: r[j - 1][4] });
         harap += (ss[0][1] - ss[0][0] + ss[1][1] - ss[1][0]) / menit;
       }
       ref = r[j - 1][4];
@@ -362,6 +371,7 @@ const Mesin = (() => {
   // gerak: gerak harian dalam %. lonjak: rata-rata lonjakan bertren per hari, sebagian di antaranya gagal
   function contoh(harga, { nama, biji, gerak = 2.2, vol = 4e5, hari = 60, menit = 5, lonjak = 0, akhir = '2026-12-30' }) {
     const R = acakBiji(biji),
+      L = acakBiji(biji + 1000), // khusus harga lelang
       normal = () => Math.sqrt(-2 * Math.log(1 - R())) * Math.cos(2 * Math.PI * R()),
       libur = ['2026-12-24', '2026-12-25'],
       tgl = [];
@@ -418,6 +428,10 @@ const Mesin = (() => {
           mentah.push([hr * HARI + m, o, h, l, c, v]);
           tutup = c;
         }
+      // lelang pra-penutupan: satu harga, beberapa tick dari harga terakhir
+      const u = L();
+      tutup = Math.min(atas, Math.max(bawah, tutup + (u < 0.25 ? -1 : u < 0.6 ? 0 : u < 0.88 ? 1 : 2) * f));
+      mentah.push([hr * HARI + 960, tutup, tutup, tutup, tutup, Math.round((vol * 2) / LOT) * LOT]);
     }
     return rapikan(mentah, { nama, sumber: 'contoh', ref0: harga });
   }
@@ -504,25 +518,49 @@ const Mesin = (() => {
     return x;
   });
 
-  // rentang harian (tertinggi dikurangi terendah) dalam % penutupan kemarin.
-  // rata[x] = rata-rata 14 hari SEBELUM hari x, atau NaN kalau datanya belum sampai 7 hari
-  const rentangHari = d =>
-    simpan(d, 'rentang', () => {
-      const hari = d.H.map(H => {
+  // tertinggi dan terendah tiap hari di perdagangan berkelanjutan
+  const tepi = d =>
+    simpan(d, 'tepi', () =>
+      d.H.map(H => {
         let hi = 0,
           lo = Infinity;
         for (let i = H.a; i < H.b; i++) {
           if (d.h[i] > hi) hi = d.h[i];
           if (d.l[i] < lo) lo = d.l[i];
         }
-        return ((hi - lo) / H.ref) * 100;
-      });
-      const rata = x => {
-        const a = hari.slice(Math.max(0, x - 14), x);
-        return a.length < 7 ? NaN : a.reduce((p, q) => p + q, 0) / a.length;
-      };
-      return { hari, rata: hari.map((_, x) => rata(x)), kini: rata(hari.length) };
+        return [hi, lo];
+      })
+    );
+  // hari[x] = jarak tertinggi ke terendah hari x, dalam % penutupan kemarinnya.
+  // rata[x] = rata-rata jarak itu dalam rupiah selama 14 hari SEBELUM hari x, dibagi penutupan kemarin. Sama dengan
+  // Previous Average Daily Range 14 dibagi Previous Price di Stockbit. NaN kalau datanya belum sampai 7 hari.
+  const rentangHari = d =>
+    simpan(d, 'rentang', () => {
+      const rupiah = tepi(d).map(([hi, lo]) => hi - lo),
+        rata = (x, harga) => {
+          const a = rupiah.slice(Math.max(0, x - 14), x);
+          return a.length < 7 ? NaN : (a.reduce((p, q) => p + q, 0) / a.length / harga) * 100;
+        };
+      return { hari: d.H.map((H, x) => (rupiah[x] / H.ref) * 100), rata: d.H.map((H, x) => rata(x, H.ref)), kini: rata(d.H.length, d.H[d.H.length - 1].tutup) };
     });
+  // Dasar 1 Week dan 1 Month Price Returns di Stockbit: penutupan 7 hari kalender atau sebulan kalender sebelum hari x,
+  // atau hari bursa terakhir sebelum itu. NaN kalau datanya belum sejauh itu.
+  const sebulanLalu = tgl => {
+    const [y, m, h] = tgl.split('-').map(Number),
+      akhir = new Date(Date.UTC(y, m - 1, 0)).getUTCDate(); // tanggal terakhir bulan sebelumnya
+    return new Date(Date.UTC(y, m - 2, Math.min(h, akhir))).toISOString().slice(0, 10);
+  };
+  const penutupanLama = (d, kunci, batas) =>
+    simpan(d, kunci, () =>
+      d.H.map((H, x) => {
+        const t = batas(H.tgl);
+        let y = x - 1;
+        while (y >= 0 && d.H[y].tgl > t) y--;
+        return y >= 0 ? d.H[y].tutup : NaN;
+      })
+    );
+  const mingguLalu = d => penutupanLama(d, 'minggu', t => tglDari(Date.parse(t) / 6e4 - 7 * HARI));
+  const bulanLalu = d => penutupanLama(d, 'bulan', sebulanLalu);
 
   // bar yang selesai tepat n menit setelah pembukaan, atau -1
   function barKe(d, H, n) {
@@ -539,22 +577,31 @@ const Mesin = (() => {
       nama: 'Sore kuat',
       gaya: 'inap',
       polos: true,
-      ket: 'Beli sekitar 20 menit sebelum sesi 2 berakhir kalau sahamnya sudah naik cukup banyak hari itu dan memang biasa bergerak jauh, lalu jual di pembukaan besok. Tanpa target dan tanpa stop.',
-      singkat: p => `naik ${p.k}% sampai ${p.n}%, rentang harian minimal ${p.r}%, 1 tick paling besar ${p.t}%`,
+      lelang: true, // beli di harga penutupan (pra-penutupan), jual di harga pembukaan besok (pra-pembukaan)
+      ket: 'Beli di lelang pra-penutupan kalau sahamnya sedang lari: naik banyak hari ini, naik banyak dalam seminggu, dan memang biasa bergerak jauh. Lalu jual di lelang pra-pembukaan hari bursa berikutnya. Tanpa target dan tanpa stop.',
+      singkat: p => `naik ${p.k}% sampai ${p.n}% hari ini, minimal ${p.m}% seminggu dan paling banyak ${p.b}% sebulan, rentang minimal ${p.r}%, harga di bawah Rp${p.h}, minimal ${p.j}% di bawah tertinggi, 1 tick paling besar ${p.t}%`,
       p: {
-        k: { nama: 'Naik minimal, %', awal: 5, min: 0, maks: 35, langkah: 1, uji: [2, 3, 4, 5, 6, 8, 10] },
-        n: { nama: 'Naik maksimal, %', awal: 20, min: 1, maks: 35, langkah: 1, uji: [8, 10, 12, 15, 20, 25, 34] },
-        r: { nama: 'Rentang harian minimal, %', awal: 5, min: 0, maks: 30, langkah: 0.5, uji: [0, 3, 4, 5, 6, 7, 8] },
+        k: { nama: 'Naik hari ini minimal, %', awal: 5, min: 0, maks: 35, langkah: 1, uji: [0, 2, 3, 5, 6, 8, 10] },
+        n: { nama: 'Naik hari ini maksimal, %', awal: 20, min: 1, maks: 35, langkah: 1, uji: [8, 10, 12, 15, 20, 25, 34] },
+        m: { nama: 'Naik seminggu minimal, %', awal: 10, min: -50, maks: 200, langkah: 1, uji: [-50, 0, 5, 8, 10, 15, 20] },
+        // yang naik lebih dari ini sering disuspensi BEI, lalu dibuka terkunci ARB berhari-hari. 1000 = tanpa batas
+        b: { nama: 'Naik sebulan maksimal, %', awal: 60, min: 0, maks: 1000, langkah: 5, uji: [20, 30, 40, 50, 60, 80, 1000] },
+        r: { nama: 'Rentang harian minimal, %', awal: 7, min: 0, maks: 30, langkah: 0.5, uji: [0, 3, 5, 6, 7, 8, 10] },
+        h: { nama: 'Harga di bawah, Rp', awal: 2000, min: 50, maks: 200000, langkah: 100, uji: [500, 1000, 1500, 2000, 3000, 5000, 200000] },
+        j: { nama: 'Di bawah tertinggi minimal, %', awal: 1, min: 0, maks: 20, langkah: 0.5, uji: [0, 0.5, 1, 1.5, 2, 3, 5] },
         t: { nama: '1 tick paling besar, % harga', awal: 0.8, min: 0.1, maks: 5, langkah: 0.1, uji: [0.3, 0.4, 0.5, 0.6, 0.8, 1, 2] }
       },
+      // dinilai sekali sehari, di bar terakhir sebelum pra-penutupan
       cari(d, p, s) {
-        const { rata } = rentangHari(d);
+        const { rata } = rentangHari(d),
+          minggu = mingguLalu(d),
+          bulan = bulanLalu(d),
+          T = tepi(d);
         d.H.forEach((H, x) => {
-          if (!(rata[x] >= p.r - EPS)) return;
-          for (let i = H.a; i < H.b; i++) {
-            const g = (d.c[i] / H.ref - 1) * 100;
-            if (d.ses[i] && g >= p.k - EPS && g <= p.n + EPS && (H.f / d.c[i]) * 100 <= p.t + EPS) s[i] = 1;
-          }
+          const i = H.b - 1,
+            c = d.c[i],
+            g = (c / H.ref - 1) * 100;
+          if (d.ses[i] && rata[x] >= p.r - EPS && c < p.h && g >= p.k - EPS && g <= p.n + EPS && (c / minggu[x] - 1) * 100 >= p.m - EPS && (p.b >= 1000 || (c / bulan[x] - 1) * 100 <= p.b + EPS) && ((T[x][0] - c) / H.ref) * 100 >= p.j - EPS && (H.f / c) * 100 <= p.t + EPS) s[i] = 1;
         });
       }
     },
@@ -704,10 +751,15 @@ const Mesin = (() => {
     }
   ];
   const strategi = id => STRATEGI.find(x => x.id === id) || STRATEGI[0];
+  const nilaiPar = (s, S = strategi(s.strategi)) => Object.fromEntries(Object.keys(S.p).map(k => [k, s.par?.[S.id]?.[k] ?? S.p[k].awal]));
+  // Harga limit untuk beli di pra-penutupan, supaya syarat Sore kuat tetap terpenuhi di harga penutupannya:
+  // masih cukup jauh di bawah tertinggi hari ini, belum naik terlalu banyak, belum di ARA, di bawah batas harga,
+  // dan paling jauh 5 tick di atas harga terakhir. Di data per menit, order yang lewat batas ini memang rata-rata rugi.
+  const LELANG_TICK = 5;
+  const batasLelang = (ref, tinggi, atas, f, p, harga) => Math.min(turun(tinggi - (p.j / 100) * ref, f), turun(ref * (1 + p.n / 100), f), atas - f, naik(p.h, f) - f, harga + LELANG_TICK * f);
   function sinyal(d, s) {
     const S = strategi(s.strategi),
-      p = {};
-    for (const k in S.p) p[k] = s.par?.[S.id]?.[k] ?? S.p[k].awal;
+      p = nilaiPar(s, S);
     return simpan(d, `s:${S.id}:${Object.values(p).join(':')}:${s.atasVwap ? 1 : 0}:${s.saringNaik ? `${s.naikMin}~${s.naikMaks}` : ''}`, () => {
       const a = new Uint8Array(d.n);
       S.cari(d, p, a);
@@ -753,6 +805,7 @@ const Mesin = (() => {
     feeB: 0.15,
     feeJ: 0.25,
     selip: 0.5, // rata-rata selisih harga yang didapat dengan harga terakhir, per sisi
+    selipL: 0, // sama, untuk order di lelang pra-penutupan dan pra-pembukaan. Semua order yang bertemu mendapat satu harga
     meterai: true,
     modal: 1e6,
     posisi: 3, // dana dibagi ke berapa saham
@@ -773,10 +826,11 @@ const Mesin = (() => {
       return [Math.min(turun(masuk * (1 - s.sl / 100), f), masuk - f), Math.max(naik(masuk * (1 + s.tp / 100), f), masuk + f)];
     return [masuk - s.sl * f, masuk + s.tp * f];
   }
-  // antre di bid tidak kena slippage saat membeli
-  const slipBeli = s => (s.caraBeli === 'antre' ? 0 : s.selip);
+  // slippage per sisi: di lelang semua order mendapat satu harga, dan antre di bid tidak kena slippage saat membeli
+  const slipJual = s => (strategi(s.strategi).lelang ? s.selipL : s.selip);
+  const slipBeli = s => (strategi(s.strategi).lelang ? s.selipL : s.caraBeli === 'antre' ? 0 : s.selip);
   // biaya sekali beli dan jual di harga p, dalam persen: fee ditambah slippage
-  const biayaPersen = (p, s, f = fraksi(p)) => s.feeB + s.feeJ + (((slipBeli(s) + s.selip) * f) / p) * 100;
+  const biayaPersen = (p, s, f = fraksi(p)) => s.feeB + s.feeJ + (((slipBeli(s) + slipJual(s)) * f) / p) * 100;
   // hitungan impas di harga p: berapa persen transaksi harus menang
   function impas(p, f, s) {
     const fb = s.feeB / 100,
@@ -784,7 +838,7 @@ const Mesin = (() => {
       masuk = p + slipBeli(s) * f,
       [sl, tp] = level(masuk, f, s),
       untung = (tp * (1 - fj) - masuk * (1 + fb)) / f,
-      rugi = (masuk * (1 + fb) - Math.max(sl - s.selip * f, 0) * (1 - fj)) / f;
+      rugi = (masuk * (1 + fb) - Math.max(sl - slipJual(s) * f, 0) * (1 - fj)) / f;
     const perTick = a => Math.max(1, Math.ceil(((masuk * (1 + fb)) / (1 - fj) - a) / f - 1e-9));
     // tick = naik berapa tick dari harga beli supaya impas, pasar = dari harga pasar sebelum slippage
     return { untung, rugi, menang: untung > 0 ? (rugi / (untung + rugi)) * 100 : null, tick: perTick(masuk), pasar: perTick(p) };
@@ -808,7 +862,8 @@ const Mesin = (() => {
     const { o, h, l, c, m, mb, ses, akhir1 } = d,
       gaya = gayaDari(s),
       inap = gaya === 'inap',
-      polos = !!strategi(s.strategi).polos,
+      { polos = false, lelang = false } = strategi(s.strategi),
+      par = nilaiPar(s),
       porsi = porsiDari(s),
       tahan = gaya === 'cepat' ? s.tahan : Infinity,
       istirahat = gaya === 'cepat' && s.istirahat,
@@ -818,7 +873,7 @@ const Mesin = (() => {
       rv = rataVol(d, 20),
       trx = [],
       harian = [],
-      lewat = { ara: 0, modal: 0, volume: 0, antre: 0 };
+      lewat = { ara: 0, modal: 0, volume: 0, antre: 0, lelang: 0 };
     let eq = s.modal,
       pos = null,
       hr = null;
@@ -893,7 +948,7 @@ const Mesin = (() => {
                   ? 'trailing'
                   : 'stop'
                 : pos.x < x
-                  ? m[i] >= s.jamPagi
+                  ? lelang || m[i] >= s.jamPagi
                     ? 'pagi'
                     : null
                   : inap
@@ -907,7 +962,7 @@ const Mesin = (() => {
                           : null;
             if (a) {
               if (kunci) pos.jebak = true;
-              else jual(i, x, o[i], s.selip, a);
+              else jual(i, x, o[i], lelang && a === 'pagi' && i === H.a ? s.selipL : s.selip, a);
             }
           }
         }
@@ -976,8 +1031,26 @@ const Mesin = (() => {
           }
         }
 
-        // 6. sinyal baru, dibaca setelah bar ini selesai; gaya inap butuh hari berikutnya untuk menjual
-        if (!pos && antre < 0 && sig[i] && i - hr.bebas >= s.jeda && i + 1 < H.b && !(inap && x === h1 - 1) && bolehBeli(d, s, i + 1, gaya)) antre = i;
+        // 6a. beli di lelang pra-penutupan: dapat di harga penutupan, kecuali penutupannya lewat harga limit.
+        // Sinyal bernilai 2 (beli di sore acak) tidak memakai harga limit.
+        if (lelang) {
+          if (!pos && i === H.b - 1 && sig[i] && x < h1 - 1) {
+            const P = H.tutup,
+              masuk = Math.min(P + s.selipL * f, H.atas),
+              lotVol = s.bagian > 0 ? ((rv[i] || 0) * s.bagian) / 100 / LOT : Infinity,
+              lot = Math.floor(Math.min((eq * porsi) / 100 / (masuk * (1 + fb)) / LOT, lotVol) + 1e-9);
+            if (P >= H.atas) lewat.ara++;
+            else if (sig[i] === 1 && P > batasLelang(H.ref, tepi(d)[x][0], H.atas, f, par, c[i]) + EPS) lewat.lelang++;
+            else if (lot < 1) lewat[lotVol < 1 ? 'volume' : 'modal']++;
+            else {
+              pos = { x, i, ses: ses[i], mb: mb[i], masuk0: P, masuk, sl: 0, sl0: 0, tp: Infinity, f, lembar: lot * LOT, puncak: masuk, naik: false, jebak: false, ganda: false, telat: false };
+              hr.beli++;
+              hr.nilai += masuk * pos.lembar;
+            }
+          }
+        }
+        // 6b. sinyal baru, dibaca setelah bar ini selesai; gaya inap butuh hari berikutnya untuk menjual
+        else if (!pos && antre < 0 && sig[i] && i - hr.bebas >= s.jeda && i + 1 < H.b && !(inap && x === h1 - 1) && bolehBeli(d, s, i + 1, gaya)) antre = i;
       }
       // bea meterai: satu kali sehari untuk semua transaksi hari itu
       const meterai = s.meterai && hr.nilai > METERAI.batas ? METERAI.tarif : 0;
@@ -1096,8 +1169,10 @@ const Mesin = (() => {
   // ---------- uji ketahanan ----------
   // masuk di bar acak sebanyak transaksi aslinya, aturan keluar dan biaya tetap sama
   function pengacak(d, s, n, biji = 11) {
-    const boleh = [];
-    for (let i = 1; i < d.n; i++) if (bolehBeli(d, s, i)) boleh.push(i - 1);
+    const boleh = [],
+      { lelang } = strategi(s.strategi);
+    if (lelang) for (const H of d.H.slice(0, -1)) boleh.push(H.b - 1);
+    else for (let i = 1; i < d.n; i++) if (bolehBeli(d, s, i)) boleh.push(i - 1);
     const R = acakBiji(biji),
       sig = new Uint8Array(d.n),
       ambil = Math.min(n, Math.floor(boleh.length * 0.7));
@@ -1106,7 +1181,7 @@ const Mesin = (() => {
       while (isi.length < ambil) {
         const i = boleh[(R() * boleh.length) | 0];
         if (!sig[i]) {
-          sig[i] = 1;
+          sig[i] = lelang ? 2 : 1;
           isi.push(i);
         }
       }
@@ -1157,6 +1232,7 @@ const Mesin = (() => {
   }
 
   // Undi ulang hari-hari hasil riset: tiap hari membeli s.posisi kandidat secara acak, dijual di pembukaan besok.
+  // Undiannya dua tingkat: daftar harinya sendiri diundi dulu, karena contohnya sedikit dan bisa kebetulan bagus.
   // hari: daftar hari berisi [harga beli, tick, hasil kotor %]. masuk dan keluar: selisih eksekusi dalam tick.
   function perkiraan(hari, s, { masuk = 0.5, keluar = 0.5, panjang = 20, kali = 1000, biji = 7 } = {}) {
     const R = acakBiji(biji),
@@ -1165,12 +1241,13 @@ const Mesin = (() => {
       hasil = [],
       turunan = [];
     for (let k = 0; k < kali; k++) {
+      const daftar = hari.map(() => hari[(R() * hari.length) | 0]);
       let eq = s.modal,
         pk = eq,
         dd = 0,
         dijual = 0; // nilai saham kemarin yang dijual hari ini
       for (let h = 0; h <= panjang; h++) {
-        const K = h < panjang ? [...hari[(R() * hari.length) | 0]] : [],
+        const K = h < panjang ? [...daftar[(R() * hari.length) | 0]] : [],
           n = Math.min(s.posisi, K.length);
         for (let i = 0; i < n; i++) {
           const j = i + ((R() * (K.length - i)) | 0);
@@ -1216,7 +1293,7 @@ const Mesin = (() => {
   // Ukuran utamanya: kalau membeli kapan saja di jam yang diizinkan, seberapa sering
   // harga sempat naik cukup jauh untuk menutup biaya sebelum batas waktu tahan habis.
   function profil(d, s) {
-    return simpan(d, `profil:${[s.tahan, s.s1, s.a1, s.b1, s.s2, s.a2, s.b2, s.jamTutup, s.istirahat, s.feeB, s.feeJ, s.selip, s.caraBeli, s.tembus, s.modal, porsiDari(s), s.bagian, s.strategi, JSON.stringify(s.par?.sore || 0)].join(',')}`, () => {
+    return simpan(d, `profil:${[s.tahan, s.s1, s.a1, s.b1, s.s2, s.a2, s.b2, s.jamTutup, s.istirahat, s.feeB, s.feeJ, s.selip, s.selipL, s.caraBeli, s.tembus, s.modal, porsiDari(s), s.bagian, s.strategi, JSON.stringify(s.par?.sore || 0)].join(',')}`, () => {
       const p = d.c[d.n - 1],
         naikT = [],
         hariNilai = [],
@@ -1283,13 +1360,14 @@ const Mesin = (() => {
           kunciAra, // hari yang sempat terkunci ARA
           kunciArb,
           gap: gap.length ? median(gap) : 0,
-          rentang: rentangHari(d).kini, // rata-rata 14 hari terakhir, % dari harga
+          rentang: rentangHari(d).kini, // rata-rata 14 hari terakhir, % dari penutupan terakhir
           rentangHari: rentangHari(d).hari.slice(-20),
           jam: jam.filter(z => z.n).map(z => ({ nama: z.nama, gerak: z.gerak / z.n, bagian: total ? (z.nilai / total) * 100 : 0 }))
         };
       // patokan aplikasi ini, bukan ketentuan bursa
       const S0 = strategi(s.strategi),
-        syarat = k => s.par?.[S0.id]?.[k] ?? S0.p[k].awal;
+        P0 = nilaiPar(s),
+        syarat = k => P0[k];
       r.kelas =
         d.papan === 'khusus' || d.cat.lelang
           ? 'khusus'
@@ -1300,15 +1378,17 @@ const Mesin = (() => {
                 ? 'kurang'
                 : r.kosong > 50 || (r.nilaiHari > 0 && r.nilaiHari < 1e9)
                   ? 'sepi'
-                  : r.tickPersen > syarat('t') + EPS
-                    ? 'tick'
-                    : r.rentang < syarat('r') - EPS
-                      ? 'sempit'
-                      : r.lotModal < 1
-                        ? 'mahal'
-                        : r.kunciArb / r.hari > 0.05
-                          ? 'rawan'
-                          : 'layak'
+                  : r.harga >= syarat('h')
+                    ? 'tinggi'
+                    : r.tickPersen > syarat('t') + EPS
+                      ? 'tick'
+                      : r.rentang < syarat('r') - EPS
+                        ? 'sempit'
+                        : r.lotModal < 1
+                          ? 'mahal'
+                          : r.kunciArb / r.hari > 0.05
+                            ? 'rawan'
+                            : 'layak'
           : r.hari < 5
             ? 'kurang'
             : r.kosong > 50 || (r.nilaiHari > 0 && r.nilaiHari < 1e9)
@@ -1327,7 +1407,7 @@ const Mesin = (() => {
   }
 
   return {
-    LOT, METERAI, BERLAKU, AWAL, STRATEGI, strategi, fraksi, persenAra, persenArb, batas, turun, naik, sesiHari, adaBursa, tglDari, median,
-    rapikan, bacaTeks, angka, waktu, contoh, ema, vwap, rsi, rataVol, puncak, puncakAwal, sinyal, level, impas, slipBeli, biayaPersen, gayaDari, porsiDari, bolehBeli, rentangHari, aturPapan, profil, uji, ringkas, pengacak, undiUrutan, bagiDana, perkiraan
+    LOT, METERAI, BERLAKU, AWAL, STRATEGI, strategi, fraksi, persenAra, persenArb, batas, turun, naik, sesiHari, adaBursa, bursaBerikut, tglDari, median,
+    rapikan, bacaTeks, angka, waktu, contoh, ema, vwap, rsi, rataVol, puncak, puncakAwal, sinyal, nilaiPar, batasLelang, level, impas, slipBeli, slipJual, biayaPersen, gayaDari, porsiDari, bolehBeli, tepi, rentangHari, mingguLalu, bulanLalu, aturPapan, profil, uji, ringkas, pengacak, undiUrutan, bagiDana, perkiraan
   };
 })();
